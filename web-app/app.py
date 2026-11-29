@@ -1,6 +1,7 @@
 """web app"""
 
-import os, requests
+import os
+import requests
 from bson import ObjectId
 from flask import Flask, redirect, render_template, request, url_for
 from pymongo import MongoClient

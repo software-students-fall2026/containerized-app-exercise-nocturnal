@@ -102,3 +102,85 @@ def test_profile_page(client):
     response = client.get("/profile")
 
     assert response.status_code == 200
+
+def test_default_database_setup(monkeypatch, db):
+    """The app creates a Mongo client when no database is passed in."""
+    mongo_client = Mock()
+    mongo_client.fridge = db
+    mongo_constructor = Mock(return_value=mongo_client)
+    monkeypatch.setattr("app.MongoClient", mongo_constructor)
+
+    create_app()
+
+    mongo_constructor.assert_called_once()
+
+
+def test_upload_handles_ml_error(client, monkeypatch):
+    """An ML request error returns 502."""
+    monkeypatch.setattr("app.requests.post", Mock(side_effect=ValueError))
+
+    response = client.post(
+        "/scans",
+        data={"image": (BytesIO(b"image data"), "fridge.jpg")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 502
+
+
+def test_upload_without_scan_id(client, monkeypatch):
+    """An ML response without a scan ID returns 502."""
+    ml_response = Mock()
+    ml_response.json.return_value = {}
+    ml_response.raise_for_status.return_value = None
+    monkeypatch.setattr("app.requests.post", Mock(return_value=ml_response))
+
+    response = client.post(
+        "/scans",
+        data={"image": (BytesIO(b"image data"), "fridge.jpg")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 502
+
+
+def test_show_scan_with_invalid_id(client):
+    """An invalid scan ID returns 400."""
+    response = client.get("/scans/not-an-id")
+
+    assert response.status_code == 400
+
+
+def test_show_missing_scan(client):
+    """A valid ID with no saved scan returns 404."""
+    response = client.get(f"/scans/{ObjectId()}")
+
+    assert response.status_code == 404
+
+def test_recipe_with_invalid_id(client):
+    """An invalid scan ID cannot request a recipe."""
+    response = client.post("/scans/not-an-id/recipe")
+
+    assert response.status_code == 400
+
+
+def test_recipe_handles_llm_error(client, monkeypatch):
+    """An LLM request error returns 502."""
+    monkeypatch.setattr("app.requests.post", Mock(side_effect=ValueError))
+
+    response = client.post(f"/scans/{ObjectId()}/recipe")
+
+    assert response.status_code == 502
+
+
+def test_recipe_with_no_ingredients(client, monkeypatch):
+    """The app handles scans with no detected ingredients."""
+    llm_response = Mock()
+    llm_response.json.return_value = {"status": "no_ingredients"}
+    llm_response.raise_for_status.return_value = None
+    monkeypatch.setattr("app.requests.post", Mock(return_value=llm_response))
+
+    response = client.post(f"/scans/{ObjectId()}/recipe")
+
+    assert response.status_code == 200
+    assert b"No ingredients were detected" in response.data

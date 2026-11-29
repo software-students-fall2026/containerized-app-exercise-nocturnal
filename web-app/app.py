@@ -6,6 +6,7 @@ from bson import ObjectId
 from flask import Flask, redirect, render_template, request, url_for
 from pymongo import MongoClient
 
+
 def create_app(db=None):
     """Set up the Flask app and  routes"""
     app = Flask(__name__)
@@ -26,10 +27,13 @@ def create_app(db=None):
         image = request.files.get("image")
 
         if image is None or image.filename == "":
-            return render_template(
-                "upload.html",
-                error="Choose an image to upload.",
-            ), 400
+            return (
+                render_template(
+                    "upload.html",
+                    error="Choose an image to upload.",
+                ),
+                400,
+            )
 
         try:
             response = requests.post(
@@ -47,16 +51,22 @@ def create_app(db=None):
             scan_id = response.json().get("scan_id")
 
         except (requests.RequestException, ValueError):
-            return render_template(
-                "upload.html",
-                error="The ingredient scan failed. Please try again.",
-            ), 502
+            return (
+                render_template(
+                    "upload.html",
+                    error="The ingredient scan failed. Please try again.",
+                ),
+                502,
+            )
 
         if not scan_id:
-            return render_template(
-                "upload.html",
-                error="The scan service did not return a scan ID.",
-            ), 502
+            return (
+                render_template(
+                    "upload.html",
+                    error="The scan service did not return a scan ID.",
+                ),
+                502,
+            )
 
         return redirect(url_for("show_scan", scan_id=scan_id))
 
@@ -94,12 +104,15 @@ def create_app(db=None):
             result = response.json()
 
         except (requests.RequestException, ValueError):
-            return render_template(
-                "scan.html",
-                scan_id=scan_id,
-                detections=[],
-                error="Recipe generation failed. Please try again.",
-            ), 502
+            return (
+                render_template(
+                    "scan.html",
+                    scan_id=scan_id,
+                    detections=[],
+                    error="Recipe generation failed. Please try again.",
+                ),
+                502,
+            )
 
         if result.get("status") == "no_ingredients":
             return render_template(

@@ -1,0 +1,129 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #243329;
+  background: #f4f6ef;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.page {
+  width: min(100% - 2rem, 44rem);
+  margin-inline: auto;
+  padding-block: 2.5rem;
+}
+
+.page-header {
+  margin-bottom: 1.5rem;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(2.25rem, 7vw, 3.75rem);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+h1 + p,
+h2 + p {
+  margin-top: 0.5rem;
+}
+
+.panel {
+  margin-top: 1rem;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid #cdd8cc;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+form {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  width: 100%;
+  min-width: 0;
+}
+
+label {
+  font-weight: 600;
+}
+
+input,
+button {
+  font: inherit;
+}
+
+input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #879b89;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.ingredient-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid #24563c;
+  border-radius: 0.5rem;
+  background: #24563c;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: #fff;
+  color: #24563c;
+}
+
+:focus-visible {
+  outline: 3px solid #2c6d9e;
+  outline-offset: 3px;
+}
+
+.error {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background: #fcece7;
+  color: #782e1f;
+}

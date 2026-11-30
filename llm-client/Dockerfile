@@ -8,5 +8,6 @@ COPY --from=ollama /usr/lib/ollama /usr/lib/ollama
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+RUN sed -i 's/\r$//' start.sh Modelfile
 EXPOSE 5002
 CMD ["bash", "start.sh"]

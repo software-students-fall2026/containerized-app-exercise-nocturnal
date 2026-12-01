@@ -34,4 +34,4 @@ pylint==4.1.4; python_full_version >= '3.10.0'
 pymongo==4.18.3; python_version >= '3.9'
 pytokens==0.4.1; python_version >= '3.8'
 tomlkit==0.15.2; python_version >= '3.9'
-requests
+requests==2.34.2

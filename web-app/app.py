@@ -1,86 +1,172 @@
-"""Serve the fridge recipe web app."""
+"""Web app for fridge recipe generation."""
 
 import os
-
 import requests
-from flask import Flask, render_template, request
+from bson import ObjectId
+from flask import Flask, current_app, render_template, request
+from pymongo import MongoClient
 
 
-def create_app():
+def home():
+    """Show the photo upload page."""
+    return render_template("upload.html")
+
+
+def detect_scan(image):
+    """Send a photo to ML and validate the returned scan."""
+    if image is None or not image.filename:
+        return None, "Choose a fridge photo.", 400
+
+    ml_url = current_app.config["ML_CLIENT_URL"]
+
+    try:
+        response = requests.post(
+            f"{ml_url}/detect",
+            files={
+                "image": (
+                    image.filename,
+                    image.stream,
+                    image.mimetype,
+                )
+            },
+            timeout=30,
+        )
+    except requests.RequestException:
+        return None, "Could not reach ingredient detection. Try again.", 502
+
+    if not response.ok:
+        messages = {
+            400: ("Choose a file that contains a valid photo.", 400),
+            413: ("That photo is too large. Choose a smaller one.", 413),
+        }
+        message, status = messages.get(
+            response.status_code,
+            ("Ingredient detection is unavailable. Try again.", 502),
+        )
+        return None, message, status
+
+    try:
+        scan = response.json()
+    except ValueError:
+        return None, "Ingredient detection returned an unreadable response.", 502
+
+    if (
+        not isinstance(scan, dict)
+        or not ObjectId.is_valid(scan.get("scan_id"))
+        or not isinstance(scan.get("detections"), list)
+    ):
+        return None, "Ingredient detection returned an invalid scan.", 502
+
+    return scan, None, 200
+
+
+def upload_scan():
+    """Send a fridge photo to ML, then request a recipe from the LLM."""
+    image = request.files.get("image")
+    scan, error, status = detect_scan(image)
+
+    if error:
+        return render_template("upload.html", error=error), status
+
+    llm_url = current_app.config["LLM_CLIENT_URL"]
+
+    try:
+        llm_response = requests.post(
+            f"{llm_url}/recipes",
+            json={"scan_id": scan["scan_id"]},
+            timeout=130,
+        )
+    except requests.RequestException:
+        return (
+            render_template(
+                "upload.html",
+                error="Could not reach recipe generation. Try again.",
+            ),
+            502,
+        )
+
+    result, error, status = recipe_response(llm_response)
+
+    if error:
+        return render_template("upload.html", error=error), status
+
+    return render_template("recipe.html", result=result)
+
+
+def recipe_response(response):
+    """Check the LLM response and return its result or error."""
+    result = None
+    error = None
+    status = 200
+
+    if not response.ok:
+        if response.status_code == 404:
+            error = "That scan could not be found. Please upload the photo again."
+            status = 404
+        else:
+            error = "Recipe generation failed. Please try again."
+            status = 502
+    else:
+        try:
+            result = response.json()
+        except ValueError:
+            error = "Recipe generation returned an unreadable response."
+            status = 502
+
+        if error is None:
+            if not isinstance(result, dict):
+                error = "Recipe generation returned an invalid response."
+                status = 502
+            elif result.get("status") == "no_ingredients":
+                error = "No ingredients were available for this scan."
+            elif result.get("status") != "ready" or not isinstance(
+                result.get("recipe"), dict
+            ):
+                error = "Recipe generation returned an invalid recipe."
+                status = 502
+
+    return result, error, status
+
+
+def history():
+    """Show saved recipes."""
+    recipes = list(
+        current_app.config["DB"]
+        .recipes.find(
+            {},
+            {"recipe": 1, "scan_id": 1},
+        )
+        .sort("_id", -1)
+    )
+    return render_template("history.html", recipes=recipes)
+
+
+def create_app(db=None, ml_client_url=None, llm_client_url=None):
     """Create and configure the Flask app."""
     app = Flask(__name__)
-    app.config["ML_DETECT_URL"] = os.environ.get(
-        "ML_DETECT_URL", "http://127.0.0.1:5001/detect"
-    )
 
-    @app.route("/")
-    def show_home():
-        """Render the fridge photo upload page."""
-        return render_template("index.html")
-
-    @app.post("/scan")
-    def scan_fridge():
-        """Forward a fridge photo to the ingredient detection service."""
-        image = request.files.get("image")
-        if image is None or not image.filename:
-            message = "Choose a fridge photo."
-            return render_template("index.html", error=message), 400
-
-        upload = (image.filename, image.stream, image.mimetype)
-        try:
-            result = requests.post(
-                app.config["ML_DETECT_URL"],
-                files={"image": upload},
-                timeout=30,
-            )
-        except requests.RequestException:
-            message = "Could not reach ingredient detection. Try again."
-            return render_template("index.html", error=message), 502
-
-        if not result.ok:
-            service_errors = {
-                400: ("Choose a file that contains a valid photo.", 400),
-                413: ("That photo is too large. Choose a smaller one.", 413),
-            }
-            message, status = service_errors.get(
-                result.status_code,
-                ("Ingredient detection is unavailable. Try again.", 502),
-            )
-            return render_template("index.html", error=message), status
-
-        try:
-            scan = result.json()
-        except requests.exceptions.JSONDecodeError:
-            message = "Ingredient detection returned an unreadable response."
-            return render_template("index.html", error=message), 502
-
-        return render_template("index.html", scan=scan)
-
-    @app.post("/recipe")
-    def choose_recipe():
-        """Accept corrected ingredients and a recipe mode."""
-        mode = request.form.get("mode")
-        mode_labels = {
-            "good": "Make me dinner",
-            "terrible": "Make me regret it",
-        }
-        if mode not in mode_labels:
-            message = "Choose a recipe mode."
-            return render_template("index.html", error=message), 400
-
-        ingredients = [
-            value.strip()
-            for value in request.form.getlist("ingredients")
-            if value.strip()
-        ]
-        if not ingredients:
-            message = "Keep at least one ingredient."
-            return render_template("index.html", error=message), 400
-
-        return render_template(
-            "index.html",
-            recipe_mode=mode_labels[mode],
-            ingredients=ingredients,
+    if db is None:
+        mongo_uri = os.environ.get(
+            "MONGO_URI",
+            "mongodb://127.0.0.1:27017",
         )
+        db = MongoClient(mongo_uri).fridge
+
+    app.config["DB"] = db
+    app.config["ML_CLIENT_URL"] = (
+        ml_client_url or os.environ.get("ML_CLIENT_URL", "http://127.0.0.1:5001")
+    ).rstrip("/")
+    app.config["LLM_CLIENT_URL"] = (
+        llm_client_url or os.environ.get("LLM_CLIENT_URL", "http://127.0.0.1:5002")
+    ).rstrip("/")
+
+    app.add_url_rule("/", endpoint="home", view_func=home)
+    app.add_url_rule(
+        "/scans",
+        endpoint="upload_scan",
+        view_func=upload_scan,
+        methods=["POST"],
+    )
+    app.add_url_rule("/history", endpoint="history", view_func=history)
 
     return app

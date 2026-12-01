@@ -11,6 +11,7 @@
     <header class="page-header">
       <h1>Fridge Recipes</h1>
       <p>Upload a photo of your fridge to see what you can make.</p>
+      <p><a href="{{ url_for('history') }}">View recipe history</a></p>
     </header>
 
     <section class="panel" aria-labelledby="photo-heading">
@@ -39,6 +40,8 @@
           <p>Correct any guesses. Clear an ingredient to leave it out.</p>
 
           <form action="{{ url_for('choose_recipe') }}" method="post">
+            <input type="hidden" name="scan_id" value="{{ scan.scan_id }}">
+
             <div class="ingredient-grid">
               {% for ingredient in scan.detections %}
                 <div class="field">
@@ -64,13 +67,6 @@
         {% else %}
           <p>No ingredients detected. Try a clearer photo.</p>
         {% endif %}
-      </section>
-    {% endif %}
-
-    {% if recipe_mode %}
-      <section class="panel" aria-labelledby="recipe-heading">
-        <h2 id="recipe-heading">{{ recipe_mode }}</h2>
-        <p>Selected ingredients: {{ ingredients | join(", ") }}</p>
       </section>
     {% endif %}
   </main>

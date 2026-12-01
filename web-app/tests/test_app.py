@@ -91,9 +91,7 @@ def test_upload_requires_photo(client):
 )
 def test_upload_displays_scan(client, scan_id, detected):
     """Show the review form after a successful photo scan."""
-    ml_response = service_response(
-        payload={"scan_id": scan_id, "detections": detected}
-    )
+    ml_response = service_response(payload={"scan_id": scan_id, "detections": detected})
 
     with patch("app.requests.post", return_value=ml_response) as post:
         response = submit_photo(client)

@@ -131,9 +131,7 @@ def generate_recipe(scan_id):
         return render_template("upload.html", error=message), 400
 
     ingredients = [
-        value.strip()
-        for value in request.form.getlist("ingredients")
-        if value.strip()
+        value.strip() for value in request.form.getlist("ingredients") if value.strip()
     ]
     review = {
         "scan_id": scan_id,

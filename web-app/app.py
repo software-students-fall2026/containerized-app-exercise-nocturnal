@@ -14,16 +14,14 @@ def home():
     return render_template("upload.html")
 
 
-def upload_scan():
-    """Send a fridge photo to the ingredient detection service."""
-    image = request.files.get("image")
-    ml_url = current_app.config["ML_CLIENT_URL"]
-
+def detect_scan(image):
+    """Send a photo to ML and validate the returned scan."""
     if image is None or not image.filename:
-        message = "Choose a fridge photo."
-        return render_template("upload.html", error=message), 400
+        return None, "Choose a fridge photo.", 400
 
+    ml_url = current_app.config["ML_CLIENT_URL"]
     upload = (image.filename, image.stream, image.mimetype)
+
     try:
         response = requests.post(
             f"{ml_url}/detect",
@@ -31,8 +29,7 @@ def upload_scan():
             timeout=30,
         )
     except requests.RequestException:
-        message = "Could not reach ingredient detection. Try again."
-        return render_template("upload.html", error=message), 502
+        return None, "Could not reach ingredient detection. Try again.", 502
 
     if not response.ok:
         messages = {
@@ -43,21 +40,30 @@ def upload_scan():
             response.status_code,
             ("Ingredient detection is unavailable. Try again.", 502),
         )
-        return render_template("upload.html", error=message), status
+        return None, message, status
 
     try:
         scan = response.json()
     except ValueError:
         message = "Ingredient detection returned an unreadable response."
-        return render_template("upload.html", error=message), 502
+        return None, message, 502
 
     if (
         not isinstance(scan, dict)
         or not ObjectId.is_valid(scan.get("scan_id"))
         or not isinstance(scan.get("detections"), list)
     ):
-        message = "Ingredient detection returned an invalid scan."
-        return render_template("upload.html", error=message), 502
+        return None, "Ingredient detection returned an invalid scan.", 502
+
+    return scan, None, 200
+
+
+def upload_scan():
+    """Scan the photo and let the user review the detected ingredients."""
+    scan, error, status = detect_scan(request.files.get("image"))
+
+    if error:
+        return render_template("upload.html", error=error), status
 
     return render_template(
         "scan.html",
@@ -67,7 +73,7 @@ def upload_scan():
 
 
 def save_confirmed_ingredients(scan_id, ingredients):
-    """Save the user's ingredient list on the existing scan."""
+    """Save the final ingredient list on the existing scan."""
     scans = current_app.config["DB"].scans
 
     try:
@@ -86,38 +92,36 @@ def save_confirmed_ingredients(scan_id, ingredients):
 
 
 def recipe_response(response):
-    """Read the recipe service reply and determine what page to show."""
+    """Validate the recipe service reply."""
     if not response.ok:
         if response.status_code == 404:
             message = "That scan could not be found. Upload the photo again."
-            return None, message, 404, "upload.html"
+            return None, message, 404
 
-        message = "Recipe generation failed. Please try again."
-        return None, message, 502, "scan.html"
+        return None, "Recipe generation failed. Please try again.", 502
 
     try:
         result = response.json()
     except ValueError:
         message = "Recipe generation returned an unreadable response."
-        return None, message, 502, "scan.html"
+        return None, message, 502
 
     if isinstance(result, dict) and result.get("status") == "no_ingredients":
-        message = "No ingredients were available for this scan."
-        return None, message, 200, "scan.html"
+        return None, "No ingredients were available for this scan.", 200
 
     if (
         isinstance(result, dict)
         and result.get("status") == "ready"
         and isinstance(result.get("recipe"), dict)
     ):
-        return result, None, 200, "recipe.html"
+        return result, None, 200
 
     message = (
         "Recipe generation returned an invalid recipe."
         if isinstance(result, dict)
         else "Recipe generation returned an invalid response."
     )
-    return None, message, 502, "scan.html"
+    return None, message, 502
 
 
 def generate_recipe(scan_id):
@@ -127,7 +131,9 @@ def generate_recipe(scan_id):
         return render_template("upload.html", error=message), 400
 
     ingredients = [
-        value.strip() for value in request.form.getlist("ingredients") if value.strip()
+        value.strip()
+        for value in request.form.getlist("ingredients")
+        if value.strip()
     ]
     review = {
         "scan_id": scan_id,
@@ -154,8 +160,9 @@ def generate_recipe(scan_id):
         message = "Could not reach recipe generation. Try again."
         return render_template("scan.html", error=message, **review), 502
 
-    result, error, status, template = recipe_response(response)
+    result, error, status = recipe_response(response)
     if error:
+        template = "upload.html" if status == 404 else "scan.html"
         return render_template(template, error=error, **review), status
 
     return render_template("recipe.html", result=result)

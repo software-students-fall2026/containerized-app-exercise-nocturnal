@@ -85,10 +85,15 @@ def test_upload_requires_photo(client):
     assert b"Choose a fridge photo." in response.data
 
 
-@pytest.mark.parametrize("detected", [[], [{"name": "apple", "confidence": 0.95}]])
+@pytest.mark.parametrize(
+    "detected",
+    [[], [{"name": "apple", "confidence": 0.95}]],
+)
 def test_upload_displays_scan(client, scan_id, detected):
-    """Show a review form whether or not the model found a food."""
-    ml_response = service_response(payload={"scan_id": scan_id, "detections": detected})
+    """Show the review form after a successful photo scan."""
+    ml_response = service_response(
+        payload={"scan_id": scan_id, "detections": detected}
+    )
 
     with patch("app.requests.post", return_value=ml_response) as post:
         response = submit_photo(client)
@@ -100,6 +105,7 @@ def test_upload_displays_scan(client, scan_id, detected):
 
     expected_value = b'value="apple"' if detected else b'value=""'
     assert expected_value in response.data
+    post.assert_called_once()
     assert post.call_args.args == ("http://ml-test:5001/detect",)
     assert post.call_args.kwargs["files"]["image"][0] == "fridge.jpg"
 
@@ -139,7 +145,8 @@ def test_upload_handles_unreadable_response(client):
         response = submit_photo(client)
 
     assert response.status_code == 502
-    assert b"Ingredient detection returned an unreadable response." in (response.data)
+    message = b"Ingredient detection returned an unreadable response."
+    assert message in response.data
 
 
 @pytest.mark.parametrize(
@@ -257,30 +264,33 @@ def test_recipe_handles_timeout(client, scan_id):
 
 
 @pytest.mark.parametrize(
-    ("status", "payload", "expected", "message"),
+    ("service_reply", "expected", "message"),
     [
-        (404, None, 404, b"That scan could not be found."),
-        (503, None, 502, b"Recipe generation failed."),
+        ((404, None), 404, b"That scan could not be found."),
+        ((503, None), 502, b"Recipe generation failed."),
         (
-            200,
-            {"status": "no_ingredients"},
+            (200, {"status": "no_ingredients"}),
             200,
             b"No ingredients were available for this scan.",
         ),
-        (200, [], 502, b"Recipe generation returned an invalid response."),
+        ((200, []), 502, b"Recipe generation returned an invalid response."),
         (
-            200,
-            {"status": "ready", "recipe": []},
+            (200, {"status": "not_ready"}),
+            502,
+            b"Recipe generation returned an invalid recipe.",
+        ),
+        (
+            (200, {"status": "ready", "recipe": []}),
             502,
             b"Recipe generation returned an invalid recipe.",
         ),
     ],
 )
 def test_recipe_handles_service_response(
-    client, scan_id, status, payload, expected, message
+    client, scan_id, service_reply, expected, message
 ):
     """Show the correct page feedback for recipe-service failures."""
-    llm_response = service_response(status, payload)
+    llm_response = service_response(*service_reply)
 
     with patch("app.requests.post", return_value=llm_response):
         response = submit_recipe(client, scan_id, ["pear"])

@@ -1,5 +1,6 @@
-import os
+"""Web app for fridge recipe generation."""
 
+import os
 import requests
 from bson import ObjectId
 from flask import Flask, render_template, request
@@ -21,12 +22,10 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
         db = MongoClient(mongo_uri).fridge
 
     ml_url = (
-        ml_client_url
-        or os.environ.get("ML_CLIENT_URL", "http://127.0.0.1:5001")
+        ml_client_url or os.environ.get("ML_CLIENT_URL", "http://127.0.0.1:5001")
     ).rstrip("/")
     llm_url = (
-        llm_client_url
-        or os.environ.get("LLM_CLIENT_URL", "http://127.0.0.1:5002")
+        llm_client_url or os.environ.get("LLM_CLIENT_URL", "http://127.0.0.1:5002")
     ).rstrip("/")
 
     @app.get("/")
@@ -123,34 +122,30 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
             )
 
         mode = request.form.get("mode")
-        if mode not in {"good", "terrible"}:
-            return (
-                render_template(
-                    "scan.html",
-                    scan_id=scan_id,
-                    detections=[],
-                    error="Choose a recipe mode.",
-                ),
-                400,
-            )
-
         ingredients = [
             value.strip()
             for value in request.form.getlist("ingredients")
             if value.strip()
         ]
-        if not ingredients:
+        detections = [{"name": name} for name in ingredients]
+
+        if mode not in {"good", "terrible"}:
+            error = "Choose a recipe mode."
+        elif not ingredients:
+            error = "Keep at least one ingredient."
+        else:
+            error = None
+
+        if error:
             return (
                 render_template(
                     "scan.html",
                     scan_id=scan_id,
-                    detections=[],
-                    error="Keep at least one ingredient.",
+                    detections=detections,
+                    error=error,
                 ),
                 400,
             )
-
-        detections = [{"name": name} for name in ingredients]
 
         try:
             response = requests.post(
@@ -173,72 +168,57 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
                 502,
             )
 
-        if response.status_code == 404:
-            return (
-                render_template(
-                    "upload.html",
-                    error="That scan could not be found. Please upload the photo again.",
-                ),
-                404,
-            )
-
         if not response.ok:
+            if response.status_code == 404:
+                template = "upload.html"
+                error = (
+                    "That scan could not be found. Please upload the photo again."
+                )
+                status = 404
+            else:
+                template = "scan.html"
+                error = "Recipe generation failed. Please try again."
+                status = 502
+
             return (
                 render_template(
-                    "scan.html",
+                    template,
                     scan_id=scan_id,
                     detections=detections,
-                    error="Recipe generation failed. Please try again.",
+                    error=error,
                 ),
-                502,
+                status,
             )
 
         try:
             result = response.json()
         except ValueError:
-            return (
-                render_template(
-                    "scan.html",
-                    scan_id=scan_id,
-                    detections=detections,
-                    error="Recipe generation returned an unreadable response.",
-                ),
-                502,
-            )
+            result = None
+            error = "Recipe generation returned an unreadable response."
+        else:
+            error = None
 
-        if not isinstance(result, dict):
-            return (
-                render_template(
-                    "scan.html",
-                    scan_id=scan_id,
-                    detections=detections,
-                    error="Recipe generation returned an invalid response.",
-                ),
-                502,
-            )
-
-        if result.get("status") == "no_ingredients":
-            return (
-                render_template(
-                    "scan.html",
-                    scan_id=scan_id,
-                    detections=detections,
-                    error="No ingredients were available for this scan.",
-                ),
-                200,
-            )
-
-        if result.get("status") != "ready" or not isinstance(
-            result.get("recipe"), dict
+        status = 502
+        if error is None and not isinstance(result, dict):
+            error = "Recipe generation returned an invalid response."
+        elif error is None and result.get("status") == "no_ingredients":
+            error = "No ingredients were available for this scan."
+            status = 200
+        elif error is None and (
+            result.get("status") != "ready"
+            or not isinstance(result.get("recipe"), dict)
         ):
+            error = "Recipe generation returned an invalid recipe."
+
+        if error:
             return (
                 render_template(
                     "scan.html",
                     scan_id=scan_id,
                     detections=detections,
-                    error="Recipe generation returned an invalid recipe.",
+                    error=error,
                 ),
-                502,
+                status,
             )
 
         db.recipes.insert_one(

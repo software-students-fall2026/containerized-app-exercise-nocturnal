@@ -203,7 +203,6 @@ def test_recipe_displays_result(client, db):
     history_response = client.get("/history")
     assert history_response.status_code == 200
     assert b"Apple salad" in history_response.data
-    
     assert db.recipes.count_documents({}) == 1
 
 

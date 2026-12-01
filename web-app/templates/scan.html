@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review your scan | Fridge Recipes</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="{{ url_for('static', filename='scan.js') }}" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>Review your scan</h1>
+      <p>Check the ingredients before generating a dubious recipe.</p>
+    </header>
+
+    {% if error %}
+      <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    <section class="panel" aria-labelledby="ingredients-heading">
+      <h2 id="ingredients-heading">Ingredients</h2>
+
+      {% if detections %}
+        <p>Correct any guesses. Clear an ingredient to leave it out.</p>
+      {% else %}
+        <p>Enter an ingredient to continue.</p>
+      {% endif %}
+
+      <form id="recipe-form"
+            action="{{ url_for('generate_recipe', scan_id=scan_id) }}"
+            method="post">
+        <div class="ingredient-grid">
+          {% for ingredient in detections or [{"name": ""}] %}
+            <div class="field">
+              <label for="ingredient-{{ loop.index }}">
+                Ingredient {{ loop.index }}
+              </label>
+              <input id="ingredient-{{ loop.index }}" name="ingredients"
+                     type="text" value="{{ ingredient.name }}">
+            </div>
+          {% endfor %}
+        </div>
+
+        <div class="actions">
+          <button type="submit">Generate dubious recipe</button>
+        </div>
+      </form>
+
+      <p id="recipe-status" role="status"></p>
+    </section>
+
+    <p class="panel"><a href="{{ url_for('home') }}">Scan another fridge</a></p>
+  </main>
+</body>
+</html>

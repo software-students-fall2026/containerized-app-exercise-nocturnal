@@ -10,14 +10,69 @@
 }
 
 body {
+  isolation: isolate;
+  min-height: 100vh;
   margin: 0;
+  overflow-x: clip;
+  background:
+    radial-gradient(ellipse at top left, #fff7e6, transparent 50%),
+    linear-gradient(150deg, #f7f9ef, #e8f1e7);
   line-height: 1.55;
 }
 
+body::before,
+body::after {
+  position: fixed;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre;
+  font-size: clamp(0.9rem, 1.8vw, 1.65rem);
+  line-height: clamp(1.75rem, 9vh, 5rem);
+  opacity: 0.28;
+}
+
+body::before {
+  content:
+    "  🍋          🍓\A"
+    "        🥑       🍅\A"
+    "🫐           🥕\A"
+    "     🍏          🍊\A"
+    "         🍇\A"
+    "🍉             🍒\A"
+    "    🍑       🍍\A"
+    "         🥭      🥝" / "";
+  inset-block-start: 5vh;
+  inset-inline-start: clamp(0.3rem, 5vw, 6rem);
+}
+
+body::after {
+  content:
+    "       🥦       🌽\A"
+    " 🥒          🌶️\A"
+    "     🫑         🧄\A"
+    "🧅       🍄\A"
+    "         🥔       🍆\A"
+    "    🧀       🍞\A"
+    " 🥚           🥨\A"
+    "        🍯" / "";
+  inset-block-start: 10vh;
+  inset-inline-end: clamp(0.3rem, 5vw, 6rem);
+}
+
+@media (max-width: 40rem) {
+  body::before,
+  body::after {
+    opacity: 0.14;
+  }
+}
+
 .page {
+  position: relative;
+  z-index: 1;
   width: min(100% - 2rem, 44rem);
   margin-inline: auto;
-  padding-block: 2.5rem;
+  padding-block: clamp(2rem, 6vw, 3.5rem);
 }
 
 .page-header {
@@ -51,6 +106,7 @@ h2 + p {
   border: 1px solid #cdd8cc;
   border-radius: 1rem;
   background: #fff;
+  box-shadow: 0 0.5rem 1.5rem rgb(36 51 41 / 7%);
 }
 
 form {
@@ -113,6 +169,23 @@ button {
 button.secondary {
   background: #fff;
   color: #24563c;
+}
+
+#recipe-form button:disabled {
+  border-color: #aab8ad;
+  background: #e8eee9;
+  color: #526458;
+  cursor: wait;
+}
+
+#recipe-status:not(:empty) {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #cdd8cc;
+  border-radius: 0.5rem;
+  background: #edf4ee;
+  color: #24563c;
+  font-weight: 600;
 }
 
 :focus-visible {

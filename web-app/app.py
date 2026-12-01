@@ -9,6 +9,9 @@ from pymongo import MongoClient
 def create_app(db=None, ml_client_url=None, llm_client_url=None):
     """Create and configure the Flask app."""
     app = Flask(__name__)
+    app.config["ML_DETECT_URL"] = os.environ.get(
+        "ML_DETECT_URL", "http://127.0.0.1:5001/detect"
+    )
 
     if db is None:
         mongo_uri = os.environ.get(

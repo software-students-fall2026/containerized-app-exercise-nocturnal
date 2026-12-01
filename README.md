@@ -1,4 +1,7 @@
-![Lint-free](https://github.com/nyu-software-engineering/containerized-app-exercise/actions/workflows/lint.yml/badge.svg)
+[![Lint-free](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/lint.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/lint.yml)
+[![Wep-App-CI](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/web-app.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/web-app.yml)
+[![ML-Client-CI](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/ci.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/ci.yml)
+[![LLM-Client-CI](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/llm-client.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/llm-client.yml)
 
 # Containerized App Exercise
 

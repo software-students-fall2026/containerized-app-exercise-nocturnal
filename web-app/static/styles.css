@@ -115,6 +115,23 @@ button.secondary {
   color: #24563c;
 }
 
+#recipe-form button:disabled {
+  border-color: #aab8ad;
+  background: #e8eee9;
+  color: #526458;
+  cursor: wait;
+}
+
+#recipe-status:not(:empty) {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #cdd8cc;
+  border-radius: 0.5rem;
+  background: #edf4ee;
+  color: #24563c;
+  font-weight: 600;
+}
+
 :focus-visible {
   outline: 3px solid #2c6d9e;
   outline-offset: 3px;

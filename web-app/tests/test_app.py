@@ -34,6 +34,16 @@ def make_response(status=200, payload=None):
     return response
 
 
+def make_scan_response():
+    """Make a successful response from the ML service."""
+    return make_response(
+        payload={
+            "scan_id": str(ObjectId()),
+            "detections": [{"name": "apple", "confidence": 0.9}],
+        }
+    )
+
+
 def submit_photo(client):
     """Submit a sample fridge photo."""
     return client.post(
@@ -41,16 +51,6 @@ def submit_photo(client):
         data={"image": (BytesIO(b"photo"), "fridge.jpg")},
         content_type="multipart/form-data",
     )
-
-
-def submit_recipe(client, scan_id, data=None):
-    """Submit recipe preferences for a scan."""
-    if data is None:
-        data = {
-            "mode": "good",
-            "ingredients": ["apple", "cheese"],
-        }
-    return client.post(f"/scans/{scan_id}/recipe", data=data)
 
 
 def test_home_page_loads(client):
@@ -70,35 +70,41 @@ def test_upload_requires_photo(client):
     assert b"Choose a fridge photo." in response.data
 
 
-def test_upload_displays_scan(client):
-    """Show ingredients returned by the ML service."""
-    scan_id = str(ObjectId())
-    ml_response = make_response(
+def test_upload_generates_recipe_without_saving_it(client, db):
+    """Send the scan ID to the LLM and display its recipe."""
+    ml_response = make_scan_response()
+    scan_id = ml_response.json.return_value["scan_id"]
+    llm_response = make_response(
         payload={
-            "scan_id": scan_id,
-            "detections": [{"name": "apple", "confidence": 0.9}],
+            "status": "ready",
+            "recipe": {"title": "Apple salad"},
+            "leftovers": [],
         }
     )
 
-    with patch("app.requests.post", return_value=ml_response) as post:
+    with patch(
+        "app.requests.post",
+        side_effect=[ml_response, llm_response],
+    ) as post:
         response = submit_photo(client)
 
     assert response.status_code == 200
-    assert b"apple" in response.data
-    assert f"/scans/{scan_id}/recipe".encode() in response.data
-    post.assert_called_once()
+    assert b"Apple salad" in response.data
+    assert post.call_count == 2
+    assert post.call_args_list[1].kwargs["json"] == {"scan_id": scan_id}
+    assert db.recipes.count_documents({}) == 0
 
 
 @pytest.mark.parametrize(
     ("status", "expected_status", "message"),
     [
         (400, 400, b"Choose a file that contains a valid photo."),
-        (413, 413, b"That photo is too large."),
-        (503, 502, b"Ingredient detection is unavailable."),
+        (413, 413, b"That photo is too large. Choose a smaller one."),
+        (503, 502, b"Ingredient detection is unavailable. Try again."),
     ],
 )
 def test_upload_handles_ml_status(client, status, expected_status, message):
-    """Show a useful message for ML service errors."""
+    """Show an error when the ML service returns an error status."""
     with patch("app.requests.post", return_value=make_response(status)):
         response = submit_photo(client)
 
@@ -108,10 +114,7 @@ def test_upload_handles_ml_status(client, status, expected_status, message):
 
 def test_upload_handles_ml_connection_error(client):
     """Handle an unavailable ML service."""
-    with patch(
-        "app.requests.post",
-        side_effect=requests.Timeout,
-    ):
+    with patch("app.requests.post", side_effect=requests.Timeout):
         response = submit_photo(client)
 
     assert response.status_code == 502
@@ -139,108 +142,58 @@ def test_upload_handles_unreadable_ml_response(client):
     ],
 )
 def test_upload_rejects_invalid_scan(client, payload):
-    """Reject malformed ML scan data."""
-    ml_response = make_response(payload=payload)
-
-    with patch("app.requests.post", return_value=ml_response):
+    """Reject malformed data from the ML service."""
+    with patch("app.requests.post", return_value=make_response(payload=payload)):
         response = submit_photo(client)
 
     assert response.status_code == 502
     assert b"invalid scan" in response.data
 
 
-@pytest.mark.parametrize(
-    ("scan_id", "data", "message"),
-    [
-        (
-            "invalid",
-            {"mode": "good", "ingredients": ["apple"]},
-            b"scan could not be found",
-        ),
-        (str(ObjectId()), {"ingredients": ["apple"]}, b"Choose a recipe mode."),
-        (
-            str(ObjectId()),
-            {"mode": "good", "ingredients": [" "]},
-            b"Keep at least one ingredient.",
-        ),
-    ],
-)
-def test_recipe_rejects_invalid_input(client, scan_id, data, message):
-    """Require a valid scan, mode, and ingredient."""
-    response = submit_recipe(client, scan_id, data)
-
-    assert response.status_code == 400
-    assert message in response.data
-
-
-def test_recipe_displays_result(client, db):
-    """Show a recipe returned by the LLM service."""
-    recipe = {
-        "title": "Apple salad",
-        "description": "A simple salad.",
-        "ingredients_used": ["apple", "cheese"],
-        "steps": ["Cut the apple.", "Add the cheese."],
-        "presentation_note": "Serve in a bowl.",
-        "serving_note": "Serve cold.",
-    }
-    llm_response = make_response(
-        payload={"status": "ready", "recipe": recipe, "leftovers": []}
-    )
-    scan_id = str(ObjectId())
-
-    with patch("app.requests.post", return_value=llm_response) as post:
-        response = submit_recipe(client, scan_id)
-
-    assert response.status_code == 200
-    assert b"Apple salad" in response.data
-    assert b"Cut the apple." in response.data
-    assert post.call_args.kwargs["json"] == {
-        "scan_id": scan_id,
-        "ingredients": ["apple", "cheese"],
-        "mode": "good",
-    }
-
-    history_response = client.get("/history")
-    assert history_response.status_code == 200
-    assert b"Apple salad" in history_response.data
-    assert db.recipes.count_documents({}) == 1
-
-
-def test_recipe_handles_llm_connection_error(client):
-    """Handle an unavailable LLM service."""
+def test_upload_handles_llm_connection_error(client):
+    """Handle an unavailable LLM service after a successful scan."""
     with patch(
         "app.requests.post",
-        side_effect=requests.Timeout,
+        side_effect=[make_scan_response(), requests.Timeout],
     ):
-        response = submit_recipe(client, str(ObjectId()))
+        response = submit_photo(client)
 
     assert response.status_code == 502
     assert b"Could not reach recipe generation." in response.data
 
 
 @pytest.mark.parametrize(
-    ("service_response", "expected_status", "message"),
+    ("status", "expected_status", "message"),
     [
-        (make_response(404), 404, b"scan could not be found"),
-        (make_response(503), 502, b"Recipe generation failed."),
+        (404, 404, b"That scan could not be found."),
+        (503, 502, b"Recipe generation failed."),
     ],
 )
-def test_recipe_handles_llm_status(client, service_response, expected_status, message):
+def test_upload_handles_llm_status(client, status, expected_status, message):
     """Show an error when the LLM service returns an error status."""
-    with patch("app.requests.post", return_value=service_response):
-        response = submit_recipe(client, str(ObjectId()))
+    with patch(
+        "app.requests.post",
+        side_effect=[
+            make_scan_response(),
+            make_response(status),
+        ],
+    ):
+        response = submit_photo(client)
 
     assert response.status_code == expected_status
     assert message in response.data
 
 
-def test_recipe_handles_unreadable_llm_response(client):
+def test_upload_handles_unreadable_llm_response(client):
     """Handle invalid JSON from the LLM service."""
     llm_response = make_response()
     llm_response.json.side_effect = ValueError
 
-    with patch("app.requests.post", return_value=llm_response):
-        response = submit_recipe(client, str(ObjectId()))
+    with patch(
+        "app.requests.post",
+        side_effect=[make_scan_response(), llm_response],
+    ):
+        response = submit_photo(client)
 
     assert response.status_code == 502
     assert b"unreadable response" in response.data
@@ -254,30 +207,37 @@ def test_recipe_handles_unreadable_llm_response(client):
         {"status": "ready", "recipe": []},
     ],
 )
-def test_recipe_rejects_invalid_llm_result(client, payload):
-    """Reject malformed LLM results."""
-    llm_response = make_response(payload=payload)
-
-    with patch("app.requests.post", return_value=llm_response):
-        response = submit_recipe(client, str(ObjectId()))
+def test_upload_handles_invalid_llm_result(client, payload):
+    """Reject malformed recipe data from the LLM service."""
+    with patch(
+        "app.requests.post",
+        side_effect=[
+            make_scan_response(),
+            make_response(payload=payload),
+        ],
+    ):
+        response = submit_photo(client)
 
     assert response.status_code == 502
     assert b"invalid" in response.data
 
 
-def test_recipe_handles_no_ingredients(client):
-    """Show feedback when the scan has no ingredients."""
+def test_upload_handles_no_ingredients(client):
+    """Show feedback when the LLM finds no ingredients."""
     llm_response = make_response(payload={"status": "no_ingredients"})
 
-    with patch("app.requests.post", return_value=llm_response):
-        response = submit_recipe(client, str(ObjectId()))
+    with patch(
+        "app.requests.post",
+        side_effect=[make_scan_response(), llm_response],
+    ):
+        response = submit_photo(client)
 
     assert response.status_code == 200
     assert b"No ingredients were available" in response.data
 
 
 def test_history_page_shows_saved_recipe(client, db):
-    """Show saved recipes from Mongo."""
+    """Show recipes already present in Mongo."""
     db.recipes.insert_one(
         {
             "recipe": {"title": "Apple salad"},

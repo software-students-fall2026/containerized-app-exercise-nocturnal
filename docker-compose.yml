@@ -2,7 +2,7 @@ services:
   web-app:
     build: ./web-app
     ports:
-      - 5000:5000
+      - ${WEB_PORT:-5000}:5000
     environment:
       MONGO_URI: mongodb://db:27017
       ML_CLIENT_URL: http://ml-client:5001
@@ -14,25 +14,24 @@ services:
 
   llm-client:
     build: ./llm-client
-    ports:
-      - 5002:5002
     environment:
       MONGO_URI: mongodb://db:27017
     depends_on:
       - db
+    volumes:
+      - ollama-data:/root/.ollama
 
   ml-client:
     build: ./machine-learning-client
-    ports:
-      - 5001:5001
     environment:
       MONGO_URI: mongodb://db:27017
     depends_on:
       - db
 
   db:
-    image: mongo
-    ports:
-      - 27017:27017
+    image: mongo:9
     volumes:
       - ./db:/data/db
+
+volumes:
+  ollama-data:

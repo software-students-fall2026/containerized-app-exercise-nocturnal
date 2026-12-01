@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fridge Recipes</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>Fridge Recipes</h1>
+      <p>Upload a photo of your fridge to see what you can make.</p>
+      <p><a href="{{ url_for('history') }}">View recipe history</a></p>
+    </header>
+
+    <section class="panel" aria-labelledby="photo-heading">
+      <h2 id="photo-heading">Scan your fridge</h2>
+
+      {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+      {% endif %}
+
+      <form action="{{ url_for('scan_fridge') }}" method="post"
+            enctype="multipart/form-data">
+        <div class="field">
+          <label for="fridge-photo">Fridge photo</label>
+          <input id="fridge-photo" name="image" type="file"
+                 accept="image/*" required>
+        </div>
+        <button type="submit">Scan fridge</button>
+      </form>
+    </section>
+
+    {% if scan %}
+      <section class="panel" aria-labelledby="ingredients-heading">
+        <h2 id="ingredients-heading">Detected ingredients</h2>
+
+        {% if scan.detections %}
+          <p>Correct any guesses. Clear an ingredient to leave it out.</p>
+
+          <form action="{{ url_for('choose_recipe') }}" method="post">
+            <input type="hidden" name="scan_id" value="{{ scan.scan_id }}">
+
+            <div class="ingredient-grid">
+              {% for ingredient in scan.detections %}
+                <div class="field">
+                  <label for="ingredient-{{ loop.index }}">
+                    Ingredient {{ loop.index }}
+                  </label>
+                  <input id="ingredient-{{ loop.index }}" name="ingredients"
+                         type="text" value="{{ ingredient.name }}">
+                </div>
+              {% endfor %}
+            </div>
+
+            <div class="actions">
+              <button type="submit" name="mode" value="good">
+                Make me dinner
+              </button>
+              <button class="secondary" type="submit"
+                      name="mode" value="terrible">
+                Make me regret it
+              </button>
+            </div>
+          </form>
+        {% else %}
+          <p>No ingredients detected. Try a clearer photo.</p>
+        {% endif %}
+      </section>
+    {% endif %}
+  </main>
+</body>
+</html>

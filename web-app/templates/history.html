@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recipe history | Fridge Recipes</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>Recipe history</h1>
+      <p>Your previously generated recipes.</p>
+    </header>
+
+    {% if recipes %}
+      {% for item in recipes %}
+        <section class="panel">
+          <h2>{{ item.recipe.title }}</h2>
+        </section>
+      {% endfor %}
+    {% else %}
+      <section class="panel">
+        <p>No recipes saved yet.</p>
+      </section>
+    {% endif %}
+
+    <p class="panel">
+      <a href="{{ url_for('home') }}">Scan another fridge</a>
+    </p>
+  </main>
+</body>
+</html>

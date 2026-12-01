@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fridge Recipes</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>Fridge Recipes</h1>
+      <p>Upload a photo of your fridge to see what you can make.</p>
+      <p><a href="{{ url_for('history') }}">View recipe history</a></p>
+    </header>
+
+    <section class="panel" aria-labelledby="photo-heading">
+      <h2 id="photo-heading">Scan your fridge</h2>
+
+      {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+      {% endif %}
+
+      <form action="{{ url_for('upload_scan') }}" method="post"
+            enctype="multipart/form-data">
+        <div class="field">
+          <label for="fridge-photo">Fridge photo</label>
+          <input id="fridge-photo" name="image" type="file"
+                 accept="image/*" required>
+        </div>
+        <button type="submit">Scan fridge</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

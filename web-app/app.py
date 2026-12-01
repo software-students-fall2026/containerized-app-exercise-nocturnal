@@ -12,19 +12,12 @@ def home():
     return render_template("upload.html")
 
 
-def upload_scan():
-    """Send a fridge photo to the ingredient detection service."""
-    image = request.files.get("image")
-    ml_url = current_app.config["ML_CLIENT_URL"]
-
+def detect_scan(image):
+    """Send a photo to ML and validate the returned scan."""
     if image is None or not image.filename:
-        return (
-            render_template(
-                "upload.html",
-                error="Choose a fridge photo.",
-            ),
-            400,
-        )
+        return None, "Choose a fridge photo.", 400
+
+    ml_url = current_app.config["ML_CLIENT_URL"]
 
     try:
         response = requests.post(
@@ -39,13 +32,7 @@ def upload_scan():
             timeout=30,
         )
     except requests.RequestException:
-        return (
-            render_template(
-                "upload.html",
-                error="Could not reach ingredient detection. Try again.",
-            ),
-            502,
-        )
+        return None, "Could not reach ingredient detection. Try again.", 502
 
     if not response.ok:
         messages = {
@@ -56,31 +43,30 @@ def upload_scan():
             response.status_code,
             ("Ingredient detection is unavailable. Try again.", 502),
         )
-        return render_template("upload.html", error=message), status
+        return None, message, status
 
     try:
         scan = response.json()
     except ValueError:
-        return (
-            render_template(
-                "upload.html",
-                error="Ingredient detection returned an unreadable response.",
-            ),
-            502,
-        )
+        return None, "Ingredient detection returned an unreadable response.", 502
 
     if (
         not isinstance(scan, dict)
         or not ObjectId.is_valid(scan.get("scan_id"))
         or not isinstance(scan.get("detections"), list)
     ):
-        return (
-            render_template(
-                "upload.html",
-                error="Ingredient detection returned an invalid scan.",
-            ),
-            502,
-        )
+        return None, "Ingredient detection returned an invalid scan.", 502
+
+    return scan, None, 200
+
+
+def upload_scan():
+    """Send a fridge photo to ML, then request a recipe from the LLM."""
+    image = request.files.get("image")
+    scan, error, status = detect_scan(image)
+
+    if error:
+        return render_template("upload.html", error=error), status
 
     llm_url = current_app.config["LLM_CLIENT_URL"]
 

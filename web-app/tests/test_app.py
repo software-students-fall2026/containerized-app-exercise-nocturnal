@@ -88,9 +88,7 @@ def test_upload_requires_photo(client):
 @pytest.mark.parametrize("detected", [[], [{"name": "apple", "confidence": 0.95}]])
 def test_upload_displays_scan(client, scan_id, detected):
     """Show a review form whether or not the model found a food."""
-    ml_response = service_response(
-        payload={"scan_id": scan_id, "detections": detected}
-    )
+    ml_response = service_response(payload={"scan_id": scan_id, "detections": detected})
 
     with patch("app.requests.post", return_value=ml_response) as post:
         response = submit_photo(client)
@@ -141,9 +139,7 @@ def test_upload_handles_unreadable_response(client):
         response = submit_photo(client)
 
     assert response.status_code == 502
-    assert b"Ingredient detection returned an unreadable response." in (
-        response.data
-    )
+    assert b"Ingredient detection returned an unreadable response." in (response.data)
 
 
 @pytest.mark.parametrize(

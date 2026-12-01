@@ -10,24 +10,29 @@
   <main class="page">
     <header class="page-header">
       <h1>Recipe history</h1>
-      <p>Your previously generated recipes.</p>
+      <p><a href="{{ url_for('home') }}">Scan another fridge</a></p>
     </header>
 
-    {% if recipes %}
-      {% for item in recipes %}
-        <section class="panel">
-          <h2>{{ item.recipe.title }}</h2>
-        </section>
-      {% endfor %}
-    {% else %}
-      <section class="panel">
-        <p>No recipes saved yet.</p>
-      </section>
-    {% endif %}
+    <section class="panel" aria-labelledby="saved-recipes-heading">
+      <h2 id="saved-recipes-heading">Saved recipes</h2>
 
-    <p class="panel">
-      <a href="{{ url_for('home') }}">Scan another fridge</a>
-    </p>
+      {% if recipes %}
+        <ul>
+          {% for entry in recipes %}
+            {% set detail_url = entry.get("detail_url") %}
+            <li>
+              {% if detail_url %}
+                <a href="{{ detail_url }}">{{ entry.recipe.title }}</a>
+              {% else %}
+                {{ entry.recipe.title }}
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>Your saved recipes will appear here.</p>
+      {% endif %}
+    </section>
   </main>
 </body>
 </html>

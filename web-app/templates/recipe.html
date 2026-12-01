@@ -5,52 +5,85 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ result.recipe.title }} | Fridge Recipes</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <style>
+    .recipe-card section + section {
+      margin-top: 1.5rem;
+    }
+
+    .recipe-card ul,
+    .recipe-card ol {
+      margin-block: 0.5rem 0;
+      padding-inline-start: 1.5rem;
+    }
+
+    .recipe-card li + li {
+      margin-top: 0.35rem;
+    }
+
+    .recipe-card blockquote {
+      margin: 0.75rem 0 0;
+      padding-inline-start: 0.875rem;
+      border-inline-start: 3px solid #cdd8cc;
+    }
+
+    .recipe-nav {
+      margin-top: 1rem;
+    }
+  </style>
 </head>
 <body>
+  {% set recipe = result.recipe %}
+
   <main class="page">
-    {% set recipe = result.recipe %}
+    <article class="panel recipe-card" aria-labelledby="recipe-title">
+      <header class="page-header">
+        <h1 id="recipe-title">{{ recipe.title }}</h1>
+        <p>{{ recipe.description }}</p>
+      </header>
 
-    <header class="page-header">
-      <h1>{{ recipe.title }}</h1>
-      <p>{{ recipe.description }}</p>
-    </header>
-
-    <section class="panel" aria-labelledby="ingredients-heading">
-      <h2 id="ingredients-heading">Ingredients used</h2>
-      <ul>
-        {% for ingredient in recipe.ingredients_used %}
-          <li>{{ ingredient }}</li>
-        {% endfor %}
-      </ul>
-    </section>
-
-    <section class="panel" aria-labelledby="steps-heading">
-      <h2 id="steps-heading">How to make it</h2>
-      <ol>
-        {% for step in recipe.steps %}
-          <li>{{ step }}</li>
-        {% endfor %}
-      </ol>
-    </section>
-
-    <section class="panel" aria-labelledby="serving-heading">
-      <h2 id="serving-heading">How to serve it</h2>
-      <p>{{ recipe.presentation_note }}</p>
-      <p>{{ recipe.serving_note }}</p>
-    </section>
-
-    {% if result.leftovers %}
-      <section class="panel" aria-labelledby="leftovers-heading">
-        <h2 id="leftovers-heading">Ingredients left over</h2>
+      <section aria-labelledby="ingredients-heading">
+        <h2 id="ingredients-heading">Ingredients used</h2>
         <ul>
-          {% for ingredient in result.leftovers %}
+          {% for ingredient in recipe.ingredients_used %}
             <li>{{ ingredient }}</li>
           {% endfor %}
         </ul>
       </section>
-    {% endif %}
 
-    <p class="panel"><a href="{{ url_for('home') }}">Scan another fridge</a></p>
+      <section aria-labelledby="steps-heading">
+        <h2 id="steps-heading">How to make it</h2>
+        <ol>
+          {% for step in recipe.steps %}
+            <li>{{ step }}</li>
+          {% endfor %}
+        </ol>
+      </section>
+
+      <section aria-labelledby="serving-heading">
+        <h2 id="serving-heading">How to serve it</h2>
+        <p>{{ recipe.presentation_note }}</p>
+        {% if recipe.serving_note %}
+          <blockquote>
+            <p>{{ recipe.serving_note }}</p>
+          </blockquote>
+        {% endif %}
+      </section>
+
+      {% if result.leftovers %}
+        <section aria-labelledby="leftovers-heading">
+          <h2 id="leftovers-heading">Ingredients left over</h2>
+          <ul>
+            {% for ingredient in result.leftovers %}
+              <li>{{ ingredient }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+    </article>
+
+    <nav class="recipe-nav" aria-label="Recipe navigation">
+      <a href="{{ url_for('home') }}">Scan another fridge</a>
+    </nav>
   </main>
 </body>
 </html>

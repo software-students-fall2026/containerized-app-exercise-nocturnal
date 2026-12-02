@@ -4,7 +4,16 @@ import os
 
 import requests
 from bson import ObjectId
-from flask import Flask, abort, current_app, redirect, render_template, request, url_for
+from flask import (
+    Flask,
+    Response,
+    abort,
+    current_app,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
@@ -178,6 +187,18 @@ def history():
     return render_template("history.html", recipes=recipes)
 
 
+def scan_image(scan_id):
+    """Serve the fridge photo saved with a scan."""
+    if not ObjectId.is_valid(scan_id):
+        abort(404)
+    scan = current_app.config["DB"].scans.find_one(
+        {"_id": ObjectId(scan_id)}, {"image": 1}
+    )
+    if scan is None or not scan.get("image"):
+        abort(404)
+    return Response(scan["image"], mimetype="image/jpeg")
+
+
 def recipe_detail(recipe_id):
     """Show one saved recipe."""
     if not ObjectId.is_valid(recipe_id):
@@ -185,8 +206,13 @@ def recipe_detail(recipe_id):
     entry = current_app.config["DB"].recipes.find_one({"_id": ObjectId(recipe_id)})
     if entry is None:
         abort(404)
+    scan = current_app.config["DB"].scans.find_one(
+        {"_id": entry.get("scan_id")}, {"image": 0}
+    )
     delete_url = url_for("delete_recipe", recipe_id=recipe_id)
-    return render_template("recipe.html", result=entry, delete_url=delete_url)
+    return render_template(
+        "recipe.html", result=entry, delete_url=delete_url, scan=scan
+    )
 
 
 def delete_recipe(recipe_id):
@@ -258,5 +284,7 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
         view_func=delete_recipe,
         methods=["POST"],
     )
-
+    app.add_url_rule(
+        "/scans/<scan_id>/image", endpoint="scan_image", view_func=scan_image
+    )
     return app

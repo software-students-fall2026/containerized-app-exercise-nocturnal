@@ -450,3 +450,36 @@ def test_delete_recipe_bad_id(client):
     response = client.post("/recipes/invalid/delete")
 
     assert response.status_code == 404
+
+
+def test_scan_image_returns_photo(client, scan_id):
+    """Serve the saved fridge photo."""
+    response = client.get(f"/scans/{scan_id}/image")
+
+    assert response.status_code == 200
+    assert response.data == b"original photo"
+
+
+def test_scan_image_bad_id(client):
+    """Return 404 for a invalid scan ID."""
+    response = client.get("/scans/invalid/image")
+
+    assert response.status_code == 404
+
+
+def test_scan_image_unknown_id(client):
+    """Return 404 when no scan has ID."""
+    response = client.get(f"/scans/{ObjectId()}/image")
+
+    assert response.status_code == 404
+
+
+def test_recipe_detail_shows_scan(client, db, scan_id):
+    """Show fridge photo and detections on a recipe."""
+    recipe = {"scan_id": ObjectId(scan_id), "recipe": {"title": "Egg Regret"}}
+    recipe_id = db.recipes.insert_one(recipe).inserted_id
+
+    response = client.get(f"/recipes/{recipe_id}")
+
+    assert f'src="/scans/{scan_id}/image"'.encode() in response.data
+    assert b"apple (95% sure)" in response.data

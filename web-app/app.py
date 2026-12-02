@@ -175,6 +175,27 @@ def history():
     )
     return render_template("history.html", recipes=recipes)
 
+def stats(): 
+    """Show totals and the most common ingredients"""
+    db = current_app.config["DB"]
+    top_ingredients = list(
+        db.scans.aggregate(
+            [
+                {"$unwind":"$confirmed_ingredients"},
+                {"$group": {"_id": "$confirmed_ingredients", "count": {"$sum": 1}}},
+                {"$sort": {"count": -1, "_id": 1}},
+                {"$limit": 10},
+            ]
+        )
+    )
+    return render_template(
+        "stats.html",
+        scan_count=db.scans.count_documents({}),
+        recipe_count=db.recipes.count_documents({}),
+        top_ingredients=top_ingredients,
+    )
+
+
 
 def create_app(db=None, ml_client_url=None, llm_client_url=None):
     """Create and configure the Flask app."""
@@ -206,5 +227,6 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
         methods=["POST"],
     )
     app.add_url_rule("/history", endpoint="history", view_func=history)
+    app.add_url_rule("/stats", endpoint="stats", view_func=stats)
 
     return app

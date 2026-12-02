@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fridge stats | Fridge Recipes</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <style>
+    .stats-card ol {
+      margin-block: 0.5rem 0;
+      padding-inline-start: 1.5rem;
+    }
+
+    .stats-card li + li {
+      margin-top: 0.35rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>Fridge stats</h1>
+      <p>See what everyone keeps in their fridge.</p>
+      <p><a href="{{ url_for('home') }}">Scan another fridge</a></p>
+    </header>
+
+    <section class="panel" aria-labelledby="totals-heading">
+      <h2 id="totals-heading">Totals</h2>
+      <p>Fridges scanned: {{ scan_count }}</p>
+      <p>Recipes made: {{ recipe_count }}</p>
+    </section>
+
+    <section class="panel stats-card" aria-labelledby="top-ingredients-heading">
+      <h2 id="top-ingredients-heading">Most common ingredients</h2>
+      {% if top_ingredients %}
+        <ol>
+          {% for item in top_ingredients %}
+            <li>{{ item._id }} ({{ item.count }})</li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p>Confirm some ingredients to see them here.</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
+
+

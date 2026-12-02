@@ -199,20 +199,52 @@ def scan_image(scan_id):
     return Response(scan["image"], mimetype="image/jpeg")
 
 
-def recipe_detail(recipe_id):
-    """Show one saved recipe."""
+def recipe_detail(recipe_id, error=None):
+    """Show one saved recipe with fridge photo and buttons."""
+    if not ObjectId.is_valid(recipe_id):
+        abort(404)
+    db = current_app.config["DB"]
+    entry = db.recipes.find_one({"_id": ObjectId(recipe_id)})
+    if entry is None:
+        abort(404)
+    scan = db.scans.find_one({"_id": entry.get("scan_id")}, {"image": 0})
+    return render_template(
+        "recipe.html",
+        result=entry,
+        scan=scan,
+        delete_url=url_for("delete_recipe", recipe_id=recipe_id),
+        retry_url=url_for("retry_recipe", recipe_id=recipe_id),
+        error=error,
+    )
+
+
+def retry_recipe(recipe_id):
+    """Ask for a new recipe from the same scan."""
     if not ObjectId.is_valid(recipe_id):
         abort(404)
     entry = current_app.config["DB"].recipes.find_one({"_id": ObjectId(recipe_id)})
     if entry is None:
         abort(404)
-    scan = current_app.config["DB"].scans.find_one(
-        {"_id": entry.get("scan_id")}, {"image": 0}
+
+    llm_url = current_app.config["LLM_CLIENT_URL"]
+    try:
+        response = requests.post(
+            f"{llm_url}/recipes",
+            json={"scan_id": str(entry.get("scan_id"))},
+            timeout=130,
+        )
+    except requests.RequestException:
+        message = "Could not reach recipe generation. Try again."
+        return recipe_detail(recipe_id, message), 502
+
+    _, error, status = recipe_response(response)
+    if error:
+        return recipe_detail(recipe_id, error), status
+
+    newest = current_app.config["DB"].recipes.find_one(
+        {"scan_id": entry.get("scan_id")}, sort=[("_id", -1)]
     )
-    delete_url = url_for("delete_recipe", recipe_id=recipe_id)
-    return render_template(
-        "recipe.html", result=entry, delete_url=delete_url, scan=scan
-    )
+    return redirect(url_for("recipe_detail", recipe_id=newest["_id"]))
 
 
 def delete_recipe(recipe_id):
@@ -282,6 +314,12 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
         "/recipes/<recipe_id>/delete",
         endpoint="delete_recipe",
         view_func=delete_recipe,
+        methods=["POST"],
+    )
+    app.add_url_rule(
+        "/recipes/<recipe_id>/retry",
+        endpoint="retry_recipe",
+        view_func=retry_recipe,
         methods=["POST"],
     )
     app.add_url_rule(

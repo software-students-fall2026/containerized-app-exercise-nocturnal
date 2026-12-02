@@ -67,6 +67,12 @@ def submit_recipe(client, scan_id, ingredients):
     )
 
 
+def save_recipe(db, scan_id):
+    """Store a saved recipe."""
+    recipe = {"scan_id": ObjectId(scan_id), "recipe": {"title": "Egg Regret"}}
+    return db.recipes.insert_one(recipe).inserted_id
+
+
 def test_home_page_loads(client):
     """Show the photo form and history link."""
     response = client.get("/")
@@ -483,3 +489,60 @@ def test_recipe_detail_shows_scan(client, db, scan_id):
 
     assert f'src="/scans/{scan_id}/image"'.encode() in response.data
     assert b"apple (95% sure)" in response.data
+
+
+def test_retry_recipe_handles_timeout(client, db, scan_id):
+    """Keep the old recipe on screen when the service isn't reachable."""
+    recipe_id = save_recipe(db, scan_id)
+
+    with patch("app.requests.post", side_effect=requests.Timeout):
+        response = client.post(f"/recipes/{recipe_id}/retry")
+
+    assert response.status_code == 502
+    assert b"Could not reach recipe generation." in response.data
+    assert b"Egg Regret" in response.data
+
+
+def test_retry_recipe_handles_service_error(client, db, scan_id):
+    """Show an error when the recipe fails."""
+    recipe_id = save_recipe(db, scan_id)
+
+    with patch("app.requests.post", return_value=service_response(503)):
+        response = client.post(f"/recipes/{recipe_id}/retry")
+
+    assert response.status_code == 502
+    assert b"Recipe generation failed." in response.data
+
+
+def test_retry_recipe_bad_id(client):
+    """Return 404 for a invalid recipe ID."""
+    response = client.post("/recipes/invalid/retry")
+
+    assert response.status_code == 404
+
+
+def test_retry_recipe_unknown_id(client):
+    """Return 404 for a recipe that doesn't exist."""
+    with patch("app.requests.post") as post:
+        response = client.post(f"/recipes/{ObjectId()}/retry")
+
+    assert response.status_code == 404
+    post.assert_not_called()
+
+
+def test_retry_recipe_opens_new_recipe(client, db, scan_id):
+    """Open the newest recipe for the scan after trying again."""
+    recipe_id = save_recipe(db, scan_id)
+    new_id = save_recipe(db, scan_id)
+    llm_response = service_response(payload={"status": "ready", "recipe": {}})
+
+    with patch("app.requests.post", return_value=llm_response) as post:
+        response = client.post(f"/recipes/{recipe_id}/retry")
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == f"/recipes/{new_id}"
+    post.assert_called_once_with(
+        "http://llm-test:5002/recipes",
+        json={"scan_id": scan_id},
+        timeout=130,
+    )

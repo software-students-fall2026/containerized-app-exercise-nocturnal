@@ -388,5 +388,3 @@ def test_home_page_links_to_stats(client):
     response = client.get("/")
 
     assert b'href="/stats"' in response.data
-
-

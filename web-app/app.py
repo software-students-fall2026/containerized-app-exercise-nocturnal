@@ -4,7 +4,7 @@ import os
 
 import requests
 from bson import ObjectId
-from flask import Flask, abort, current_app, render_template, request, url_for
+from flask import Flask, abort, current_app, redirect, render_template, request, url_for
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
@@ -185,7 +185,16 @@ def recipe_detail(recipe_id):
     entry = current_app.config["DB"].recipes.find_one({"_id": ObjectId(recipe_id)})
     if entry is None:
         abort(404)
-    return render_template("recipe.html", result=entry)
+    delete_url = url_for("delete_recipe", recipe_id=recipe_id)
+    return render_template("recipe.html", result=entry, delete_url=delete_url)
+
+
+def delete_recipe(recipe_id):
+    """Delete one saved recipe and go back to history."""
+    if not ObjectId.is_valid(recipe_id):
+        abort(404)
+    current_app.config["DB"].recipes.delete_one({"_id": ObjectId(recipe_id)})
+    return redirect(url_for("history"))
 
 
 def stats():
@@ -242,6 +251,12 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
     app.add_url_rule("/stats", endpoint="stats", view_func=stats)
     app.add_url_rule(
         "/recipes/<recipe_id>", endpoint="recipe_detail", view_func=recipe_detail
+    )
+    app.add_url_rule(
+        "/recipes/<recipe_id>/delete",
+        endpoint="delete_recipe",
+        view_func=delete_recipe,
+        methods=["POST"],
     )
 
     return app

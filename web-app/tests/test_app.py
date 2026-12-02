@@ -334,3 +334,59 @@ def test_create_app_uses_configured_database(monkeypatch):
 
     mongo.assert_called_once_with("mongodb://test-db:27017")
     assert app.config["DB"] is mongo_client.fridge
+
+
+def test_stats_page_with_no_data(client):
+    """Show zero totals and an empty state."""
+    response = client.get("/stats")
+
+    assert response.status_code == 200
+    assert b"Fridges scanned: 0" in response.data
+    assert b"Recipes made: 0" in response.data
+    assert b"Confirm some ingredients to see them here." in response.data
+
+
+def test_stats_page_counts_and_ranks_ingredients(client, db):
+    """Count scans and recipes and rank confirmed ingredients."""
+    db.scans.insert_many(
+        [
+            {"confirmed_ingredients": ["egg", "milk"]},
+            {"confirmed_ingredients": ["egg", "apple"]},
+            {"confirmed_ingredients": ["egg", "milk"]},
+            {"detections": [{"name": "pear"}]},
+        ]
+    )
+    db.recipes.insert_one({"recipe": {"title": "Egg Test"}})
+
+    response = client.get("/stats")
+    page = response.data
+
+    assert response.status_code == 200
+    assert b"Fridges scanned: 4" in page
+    assert b"Recipes made: 1" in page
+    assert b"egg (3)" in page
+    assert b"milk (2)" in page
+    assert b"apple (1)" in page
+    assert b"pear" not in page
+    assert page.index(b"egg (3)") < page.index(b"milk (2)") < page.index(b"apple (1)")
+
+
+def test_stats_page_shows_top_ten_only(client, db):
+    """Limit the ranking to ten ingredients."""
+    names = [f"food{number:02d}" for number in range(12)]
+    db.scans.insert_one({"confirmed_ingredients": names})
+
+    response = client.get("/stats")
+
+    assert response.data.count(b"<li>") == 10
+    assert b"food09 (1)" in response.data
+    assert b"food10" not in response.data
+
+
+def test_home_page_links_to_stats(client):
+    """Link to the stats page from the home page."""
+    response = client.get("/")
+
+    assert b'href="/stats"' in response.data
+
+

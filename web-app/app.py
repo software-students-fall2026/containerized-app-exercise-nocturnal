@@ -4,7 +4,7 @@ import os
 
 import requests
 from bson import ObjectId
-from flask import Flask, current_app, render_template, request
+from flask import Flask, abort, current_app, render_template, request, url_for
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
@@ -173,7 +173,19 @@ def history():
         .recipes.find({}, {"recipe": 1, "scan_id": 1})
         .sort("_id", -1)
     )
+    for entry in recipes:
+        entry["detail_url"] = url_for("recipe_detail", recipe_id=entry["_id"])
     return render_template("history.html", recipes=recipes)
+
+
+def recipe_detail(recipe_id):
+    """Show one saved recipe."""
+    if not ObjectId.is_valid(recipe_id):
+        abort(404)
+    entry = current_app.config["DB"].recipes.find_one({"_id": ObjectId(recipe_id)})
+    if entry is None:
+        abort(404)
+    return render_template("recipe.html", result=entry)
 
 
 def stats():
@@ -228,5 +240,8 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
     )
     app.add_url_rule("/history", endpoint="history", view_func=history)
     app.add_url_rule("/stats", endpoint="stats", view_func=stats)
+    app.add_url_rule(
+        "/recipes/<recipe_id>", endpoint="recipe_detail", view_func=recipe_detail
+    )
 
     return app

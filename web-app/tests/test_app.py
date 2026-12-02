@@ -388,3 +388,38 @@ def test_home_page_links_to_stats(client):
     response = client.get("/")
 
     assert b'href="/stats"' in response.data
+
+
+def test_recipe_detail_shows_saved_recipe(client, db):
+    """Show a saved recipe on its own page."""
+    recipe = {"recipe": {"title": "Egg Regret", "steps": ["Crack the egg."]}}
+    recipe_id = db.recipes.insert_one(recipe).inserted_id
+
+    response = client.get(f"/recipes/{recipe_id}")
+
+    assert response.status_code == 200
+    assert b"Egg Regret" in response.data
+    assert b"Crack the egg." in response.data
+
+
+def test_recipe_detail_bad_id(client):
+    """Return 404 for a invalid recipe ID."""
+    response = client.get("/recipes/invalid")
+
+    assert response.status_code == 404
+
+
+def test_recipe_detail_unknown_id(client):
+    """Return 404 when no recipe has that ID."""
+    response = client.get(f"/recipes/{ObjectId()}")
+
+    assert response.status_code == 404
+
+
+def test_history_links_to_recipe_detail(client, db):
+    """Link each history entry to its detail page."""
+    recipe_id = db.recipes.insert_one({"recipe": {"title": "Egg Regret"}}).inserted_id
+
+    response = client.get("/history")
+
+    assert f'href="/recipes/{recipe_id}"'.encode() in response.data

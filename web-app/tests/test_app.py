@@ -391,7 +391,7 @@ def test_home_page_links_to_stats(client):
 
 
 def test_recipe_detail_shows_saved_recipe(client, db):
-    """Show a saved recipe on its own page."""
+    """Show a saved recipe detail page."""
     recipe = {"recipe": {"title": "Egg Regret", "steps": ["Crack the egg."]}}
     recipe_id = db.recipes.insert_one(recipe).inserted_id
 
@@ -423,3 +423,30 @@ def test_history_links_to_recipe_detail(client, db):
     response = client.get("/history")
 
     assert f'href="/recipes/{recipe_id}"'.encode() in response.data
+
+
+def test_recipe_detail_has_delete_button(client, db):
+    """Show a delete button on a saved recipe."""
+    recipe_id = db.recipes.insert_one({"recipe": {"title": "Egg Regret"}}).inserted_id
+
+    response = client.get(f"/recipes/{recipe_id}")
+
+    assert f'action="/recipes/{recipe_id}/delete"'.encode() in response.data
+
+
+def test_delete_recipe_removes_it(client, db):
+    """Delete the recipe and send the user back to history."""
+    recipe_id = db.recipes.insert_one({"recipe": {"title": "Egg Regret"}}).inserted_id
+
+    response = client.post(f"/recipes/{recipe_id}/delete")
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/history"
+    assert db.recipes.count_documents({}) == 0
+
+
+def test_delete_recipe_bad_id(client):
+    """Return 404 for a junk recipe ID."""
+    response = client.post("/recipes/invalid/delete")
+
+    assert response.status_code == 404

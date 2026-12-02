@@ -83,6 +83,11 @@
 
     <nav class="recipe-nav" aria-label="Recipe navigation">
       <a href="{{ url_for('home') }}">Scan another fridge</a>
+      {% if delete_url %}
+        <form method="post" action="{{ delete_url }}" onsubmit="return confirm('Delete?')">
+          <button type="submit" class="secondary">Delete recipe</button>
+        </form>
+      {% endif %}
     </nav>
   </main>
 </body>

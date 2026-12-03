@@ -257,7 +257,7 @@ def test_recipe_saves_edits_before_calling_service(client, db, scan_id):
     recipe_id = str(ObjectId())
     rows = [{"name": "carrot", "quantity": 1}, {"name": "pear", "quantity": 2}]
 
-    def generate(_url, json, timeout):
+    def generate(_url, *, json, **_kwargs):
         assert db.scans.find_one()["ingredient_counts"] == json["ingredients"] == rows
         assert json["scan_id"] == scan_id
         return service_response(payload={"status": "ready", "recipe_id": recipe_id})
@@ -781,6 +781,7 @@ def test_short_password(client):
 
 
 def test_duplicate_username(client):
+    """reject duplicate usernames"""
     page = client.post(
         "/register", data={"username": "TEST-USER", "password": "other-password"}
     )

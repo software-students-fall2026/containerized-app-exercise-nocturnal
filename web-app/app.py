@@ -244,7 +244,7 @@ def request_recipe(scan_id, ingredients):
             timeout=130,
         )
     except requests.RequestException:
-        message = "Could not reach recipe generation. The chef may still be starting. Try again shortly."
+        message = "Could not reach recipe generation. The chef may still be starting. Try again."
         return None, message, 502
 
     return recipe_response(response)
@@ -267,17 +267,14 @@ def generate_recipe(scan_id):
         ingredients.append({"name": ""})
         return render_template("scan.html", **review)
 
+    message = None
     if not ingredients:
         message = "Keep at least one ingredient."
-        return render_template("scan.html", error=message, **review), 400
+    elif any(len(row["name"]) > 80 for row in ingredients):
+        message = "Keep ingredient names to 80 characters."
 
-    if any(len(row["name"]) > 80 for row in ingredients):
-        return (
-            render_template(
-                "scan.html", error="Keep ingredient names to 80 characters.", **review
-            ),
-            400,
-        )
+    if message:
+        return render_template("scan.html", error=message, **review), 400
 
     try:
         counted = counted_ingredients(ingredients)

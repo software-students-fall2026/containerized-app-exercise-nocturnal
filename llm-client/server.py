@@ -33,12 +33,9 @@ def load_ingredients(scans, scan_id):
             isinstance(name, str) for name in confirmed
         ):
             raise InternalServerError("invalid confirmed ingredients")
-        return list(dict.fromkeys(confirmed))
+        return list(dict.fromkeys(confirmed)), scan["user_id"]
     try:
-        if "confirmed_ingredients" in scan:
-            names = list(dict.fromkeys(scan["confirmed_ingredients"]))
-        else:
-            names = ingredient_names(scan["detections"])
+        names = ingredient_names(scan["detections"])
         return names, scan["user_id"]
     except (KeyError, TypeError) as error:
         raise InternalServerError("invalid saved detections") from error

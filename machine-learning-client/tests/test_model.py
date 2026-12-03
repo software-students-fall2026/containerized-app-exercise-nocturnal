@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 from ultralytics import YOLOWorld
 
 import model as model_client
+from prepare import prepare_model
 
 
 @pytest.fixture(name="groceries")
@@ -22,7 +23,7 @@ def load_groceries():
 def test_loads_grocery_labels(tmp_path, groceries):
     """check the prepared model"""
     output_path = tmp_path / "kitchen-world.pt"
-    model_client.prepare_model(output_path)
+    prepare_model(output_path)
     prepared_model = YOLOWorld(output_path)
 
     ingredients = []
@@ -70,7 +71,8 @@ def test_food_and_drink_labels(groceries):
 )
 def test_detects_ingredients(kitchen_model, image_dir, filename, expected):
     """check predictions against image labels"""
-    detections = model_client.detect_ingredients(kitchen_model, image_dir / filename)
+    with Image.open(image_dir / filename) as photo:
+        detections = model_client.detect_ingredients(kitchen_model, photo)
 
     names = []
     for detection in detections:
@@ -81,18 +83,8 @@ def test_detects_ingredients(kitchen_model, image_dir, filename, expected):
     assert expected <= set(names)
 
 
-def test_rejects_invalid_image(tmp_path, kitchen_model):
-    """check that invalid images are rejected"""
-    image = tmp_path / "invalid.png"
-    image.write_text("not an image")
-
-    with pytest.raises(UnidentifiedImageError):
-        model_client.detect_ingredients(kitchen_model, image)
-
-
-def test_blank_image_returns_nothing(tmp_path, kitchen_model):
+def test_blank_image_returns_nothing(kitchen_model):
     """check an empty image"""
-    image = tmp_path / "empty.png"
-    Image.new("RGB", (128, 128), "black").save(image)
+    image = Image.new("RGB", (128, 128), "black")
 
     assert not model_client.detect_ingredients(kitchen_model, image)

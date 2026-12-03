@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Review your scan | Fridge Recipes</title>
+  <title>Review ingredients | Dubious Fridge Chef</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <script src="{{ url_for('static', filename='scan.js') }}" defer></script>
 </head>
@@ -11,39 +11,37 @@
   <main class="page">
     {% include "account_nav.html" %}
     <header class="page-header">
-      <h1>Review your scan</h1>
-      <p>Check the ingredients before generating a dubious recipe.</p>
+      <h1>Review ingredients</h1>
     </header>
 
     {% if error %}
       <p class="error" role="alert">{{ error }}</p>
     {% endif %}
 
-    <section class="panel" aria-labelledby="ingredients-heading">
-      <h2 id="ingredients-heading">Ingredients</h2>
+    <section class="panel" aria-label="Ingredients">
 
       {% if detections %}
-        <p>Correct any guesses. Clear an ingredient to leave it out.</p>
+        <p>Edit the list or leave a name blank to skip it.</p>
       {% else %}
-        <p>Enter an ingredient to continue.</p>
+        <p>Add an ingredient to get started.</p>
       {% endif %}
 
-      <form id="recipe-form"
+      <form data-status="Generating your recipe…"
             action="{{ url_for('generate_recipe', scan_id=scan_id) }}"
             method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="ingredient-grid">
+        <div class="ingredient-list">
           {% for ingredient in detections or [{"name": ""}] %}
-            <div class="field">
-              <label for="ingredient-{{ loop.index }}">
-                Ingredient {{ loop.index }}
-              </label>
-              <div class="ingredient-row">
+            <div class="ingredient-row">
+              <div class="field">
+                <label for="ingredient-{{ loop.index }}">Ingredient {{ loop.index }}</label>
                 <input id="ingredient-{{ loop.index }}" name="ingredients"
-                  type="text" value="{{ ingredient.name }}">
-                <label for="quantity-{{ loop.index }}">x</label>
-                <input id="quantity-{{ loop.index }}" class="quantity" name="quantities"
-                  type="text" value="{{ ingredient.quantity or 1}}">
+                       type="text" maxlength="80" value="{{ ingredient.name }}">
+              </div>
+              <div class="field">
+                <label for="quantity-{{ loop.index }}">Quantity</label>
+                <input id="quantity-{{ loop.index }}" name="quantities"
+                       type="number" min="1" step="1" required value="{{ ingredient.quantity | default(1) }}">
               </div>
             </div>
           {% endfor %}
@@ -51,14 +49,13 @@
 
         <div class="actions">
           <button type="submit">Generate dubious recipe</button>
-          <button type="submit" name="action" value="add" class="secondary">Add ingredient</button>
+          <button type="submit" name="action" value="add" formnovalidate class="secondary">Add ingredient</button>
         </div>
       </form>
 
       <p id="recipe-status" role="status"></p>
     </section>
 
-    <p class="panel"><a href="{{ url_for('home') }}">Scan another fridge</a></p>
   </main>
 </body>
 </html>

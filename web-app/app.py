@@ -1,6 +1,6 @@
 """Web app for fridge recipe generation."""
 
-import os
+import secrets
 
 import requests
 from bson import ObjectId
@@ -14,7 +14,7 @@ from flask import (
     request,
     url_for,
 )
-from pymongo import MongoClient
+from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import PyMongoError
 from flask_login import login_required, current_user
 from flask_wtf.csrf import CSRFProtect
@@ -39,7 +39,7 @@ def detect_scan(image):
     if image is None or not image.filename:
         return None, "Choose a fridge photo.", 400
 
-    ml_url = current_app.config["ML_CLIENT_URL"]
+    ml_url = current_app.config["ml_client_url"]
     upload = (image.filename, image.stream, image.mimetype)
 
     try:
@@ -53,8 +53,9 @@ def detect_scan(image):
 
     if not response.ok:
         messages = {
-            400: ("Choose a file that contains a valid photo.", 400),
+            400: ("Choose a file that contains a valid photo. Use JPEG or PNG.", 400),
             413: ("That photo is too large. Choose a smaller one.", 413),
+            415: ("Please choose a JPEG or PNG photo.", 415),
         }
         message, status = messages.get(
             response.status_code,
@@ -91,18 +92,26 @@ def read_ingredients(form):
     """Read the submitted names and quantities into one entry per ingredient."""
     quantities = form.getlist("quantities")
     rows = []
-    position = 0
-    for value in form.getlist("ingredients"):
+    for index, value in enumerate(form.getlist("ingredients")):
         name = value.strip()
         if name:
-            try:
-                quantity = int(quantities[position])
-            except (IndexError, ValueError):
-                quantity = 1
-            quantity = max(quantity, 1)
+            quantity = quantities[index] if index < len(quantities) else "1"
             rows.append({"name": name, "quantity": quantity})
-        position += 1
-    return combine_ingredients(rows)
+    return rows
+
+
+def counted_ingredients(rows):
+    """validate positive whole quantities before saving"""
+    counted = []
+    for row in rows:
+        quantity = int(row["quantity"])
+        if quantity < 1:
+            raise ValueError
+        counted.append({"name": row["name"], "quantity": quantity})
+    ingredients = combine_ingredients(counted)
+    if any(item["quantity"] > 2**63 - 1 for item in ingredients):
+        raise ValueError
+    return ingredients
 
 
 @login_required
@@ -144,11 +153,30 @@ def upload_scan():
             503,
         )
 
-    return render_template(
-        "scan.html",
-        scan_id=scan["scan_id"],
-        detections=combine_ingredients(scan["detections"]),
+    return redirect(url_for("review_scan", scan_id=scan["scan_id"]), code=303)
+
+
+@login_required
+def review_scan(scan_id):
+    """reopen an ingredient review"""
+    if not ObjectId.is_valid(scan_id):
+        abort(404)
+    scan = current_app.config["DB"].scans.find_one(
+        {"_id": ObjectId(scan_id), "user_id": current_owner_id()},
+        {"ingredient_counts": 1, "confirmed_ingredients": 1, "detections": 1},
     )
+    if scan is None:
+        abort(404)
+
+    rows = scan.get("ingredient_counts")
+    if rows is None:
+        if "confirmed_ingredients" in scan:
+            rows = [
+                {"name": name, "quantity": 1} for name in scan["confirmed_ingredients"]
+            ]
+        else:
+            rows = combine_ingredients(scan["detections"])
+    return render_template("scan.html", scan_id=scan_id, detections=rows)
 
 
 def save_confirmed_ingredients(scan_id, ingredients):
@@ -159,12 +187,8 @@ def save_confirmed_ingredients(scan_id, ingredients):
         update = scans.update_one(
             {"_id": ObjectId(scan_id), "user_id": current_owner_id()},
             {
-                "$set": {
-                    "confirmed_ingredients": [
-                        ingredient["name"] for ingredient in ingredients
-                    ],
-                    "ingredient_counts": ingredients,
-                }
+                "$set": {"ingredient_counts": ingredients},
+                "$unset": {"confirmed_ingredients": ""},
             },
         )
     except PyMongoError:
@@ -198,9 +222,9 @@ def recipe_response(response):
     if (
         isinstance(result, dict)
         and result.get("status") == "ready"
-        and isinstance(result.get("recipe"), dict)
+        and ObjectId.is_valid(result.get("recipe_id"))
     ):
-        return result, None, 200
+        return result["recipe_id"], None, 200
 
     message = (
         "Recipe generation returned an invalid recipe."
@@ -210,17 +234,17 @@ def recipe_response(response):
     return None, message, 502
 
 
-def request_recipe(scan_id):
+def request_recipe(scan_id, ingredients):
     """Ask for a recipe"""
-    llm_url = current_app.config["LLM_CLIENT_URL"]
+    llm_url = current_app.config["llm_client_url"]
     try:
         response = requests.post(
             f"{llm_url}/recipes",
-            json={"scan_id": scan_id},
+            json={"scan_id": scan_id, "ingredients": ingredients},
             timeout=130,
         )
     except requests.RequestException:
-        message = "Could not reach recipe generation. Try again."
+        message = "Could not reach recipe generation. The chef may still be starting. Try again shortly."
         return None, message, 502
 
     return recipe_response(response)
@@ -247,30 +271,51 @@ def generate_recipe(scan_id):
         message = "Keep at least one ingredient."
         return render_template("scan.html", error=message, **review), 400
 
-    error, status = save_confirmed_ingredients(scan_id, ingredients)
-    if error:
-        template = "upload.html" if status == 404 else "scan.html"
-        return render_template(template, error=error, **review), status
+    if any(len(row["name"]) > 80 for row in ingredients):
+        return (
+            render_template(
+                "scan.html", error="Keep ingredient names to 80 characters.", **review
+            ),
+            400,
+        )
 
-    result, error, status = request_recipe(scan_id)
-    if error:
-        template = "upload.html" if status == 404 else "scan.html"
-        return render_template(template, error=error, **review), status
+    try:
+        counted = counted_ingredients(ingredients)
+    except ValueError:
+        message = "Enter a positive whole quantity for each ingredient."
+        return render_template("scan.html", error=message, **review), 400
 
-    return render_template("recipe.html", result=result)
+    error, status = save_confirmed_ingredients(scan_id, counted)
+    if not error:
+        recipe_id, error, status = request_recipe(scan_id, counted)
+        if recipe_id:
+            return redirect(url_for("recipe_detail", recipe_id=recipe_id), code=303)
+
+    template = "upload.html" if status == 404 else "scan.html"
+    return render_template(template, error=error, **review), status
 
 
 @login_required
 def history():
     """Show saved recipes."""
-    recipes = list(
+    recipes = (
         current_app.config["DB"]
-        .recipes.find({"user_id": current_owner_id()}, {"recipe": 1, "scan_id": 1})
+        .recipes.find(
+            {"user_id": current_owner_id()},
+            {"recipe.title": 1, "recipe.description": 1},
+        )
         .sort("_id", -1)
     )
-    for entry in recipes:
-        entry["detail_url"] = url_for("recipe_detail", recipe_id=entry["_id"])
-    return render_template("history.html", recipes=recipes)
+    return render_template("history.html", recipes=list(recipes))
+
+
+def photo_type(data):
+    """identify older photos from their bytes"""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    return "application/octet-stream"
 
 
 @login_required
@@ -283,7 +328,12 @@ def scan_image(scan_id):
     )
     if scan is None or not scan.get("image"):
         abort(404)
-    return Response(scan["image"], mimetype="image/jpeg")
+    mime = photo_type(scan["image"])
+    response = Response(scan["image"], mimetype=mime)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if mime == "application/octet-stream":
+        response.headers["Content-Disposition"] = "attachment"
+    return response
 
 
 @login_required
@@ -307,12 +357,21 @@ def recipe_detail(recipe_id, error=None):
         {"image": 0},
     )
 
+    if scan and "image_type" not in scan:
+        # older scans stored bytes only
+        original = db.scans.find_one(
+            {"_id": scan["_id"], "user_id": current_owner_id()}, {"image": 1}
+        )
+        data = (original or {}).get("image", b"")
+        scan["image_type"] = photo_type(data) if data else None
+
     return render_template(
         "recipe.html",
         result=entry,
+        quantities={
+            row["name"]: row["quantity"] for row in entry.get("ingredients", [])
+        },
         scan=scan,
-        delete_url=url_for("delete_recipe", recipe_id=recipe_id),
-        retry_url=url_for("retry_recipe", recipe_id=recipe_id),
         error=error,
     )
 
@@ -328,29 +387,20 @@ def retry_recipe(recipe_id):
     if entry is None:
         abort(404)
 
-    llm_url = current_app.config["LLM_CLIENT_URL"]
-    try:
-        response = requests.post(
-            f"{llm_url}/recipes",
-            json={"scan_id": str(entry.get("scan_id"))},
-            timeout=130,
-        )
-    except requests.RequestException:
-        message = "Could not reach recipe generation. Try again."
-        return recipe_detail(recipe_id, message), 502
+    ingredients = entry.get("ingredients")
+    if ingredients is None:
+        # older cards lack counts
+        names = entry["recipe"].get("ingredients_used", []) + entry.get("leftovers", [])
+        ingredients = [{"name": name, "quantity": 1} for name in dict.fromkeys(names)]
+    if not ingredients:
+        message = "This recipe has no saved ingredients. Start a new scan."
+        return recipe_detail(recipe_id, message), 422
 
-    _, error, status = recipe_response(response)
+    new_id, error, status = request_recipe(str(entry["scan_id"]), ingredients)
     if error:
         return recipe_detail(recipe_id, error), status
 
-    newest = current_app.config["DB"].recipes.find_one(
-        {
-            "scan_id": entry.get("scan_id"),
-            "user_id": current_owner_id(),
-        },
-        sort=[("_id", -1)],
-    )
-    return redirect(url_for("recipe_detail", recipe_id=newest["_id"]))
+    return redirect(url_for("recipe_detail", recipe_id=new_id), code=303)
 
 
 @login_required
@@ -372,8 +422,18 @@ def stats():
         db.scans.aggregate(
             [
                 {"$match": {"user_id": current_owner_id()}},
-                {"$unwind": "$confirmed_ingredients"},
-                {"$group": {"_id": "$confirmed_ingredients", "count": {"$sum": 1}}},
+                {
+                    "$project": {
+                        "names": {
+                            "$ifNull": [
+                                "$ingredient_counts.name",
+                                "$confirmed_ingredients",
+                            ]
+                        }
+                    }
+                },
+                {"$unwind": "$names"},
+                {"$group": {"_id": "$names", "count": {"$sum": 1}}},
                 {"$sort": {"count": -1, "_id": 1}},
                 {"$limit": 10},
             ]
@@ -387,17 +447,25 @@ def stats():
     )
 
 
+def load_session_key(db):
+    """Create one signing key for this database."""
+    session = db.settings.find_one_and_update(
+        {"_id": "session"},
+        {"$setOnInsert": {"key": secrets.token_hex(32)}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    return session["key"]
+
+
 def create_app(db=None, ml_client_url=None, llm_client_url=None, secret_key=None):
     """Create and configure the Flask app."""
     app = Flask(__name__)
 
     if db is None:
-        mongo_uri = os.environ.get("MONGO_URI", "mongodb://127.0.0.1:27017")
-        db = MongoClient(mongo_uri).fridge
+        db = MongoClient("mongodb://db:27017").fridge
 
-    app.config["SECRET_KEY"] = secret_key or os.environ.get("SECRET_KEY")
-    if not app.config["SECRET_KEY"]:
-        raise RuntimeError("Set SECRET_KEY before starting the web app.")
+    app.secret_key = secret_key or load_session_key(db)
 
     app.config["DB"] = db
     db.users.create_index("username", unique=True)
@@ -406,12 +474,10 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None, secret_key=None
     csrf.init_app(app)
     app.register_blueprint(auth)
 
-    app.config["ML_CLIENT_URL"] = (
-        ml_client_url or os.environ.get("ML_CLIENT_URL", "http://127.0.0.1:5001")
-    ).rstrip("/")
-    app.config["LLM_CLIENT_URL"] = (
-        llm_client_url or os.environ.get("LLM_CLIENT_URL", "http://127.0.0.1:5002")
-    ).rstrip("/")
+    app.config["ml_client_url"] = (ml_client_url or "http://ml-client:5000").rstrip("/")
+    app.config["llm_client_url"] = (llm_client_url or "http://llm-client:5000").rstrip(
+        "/"
+    )
 
     app.add_url_rule("/", endpoint="home", view_func=home)
     app.add_url_rule(
@@ -425,6 +491,9 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None, secret_key=None
         endpoint="generate_recipe",
         view_func=generate_recipe,
         methods=["POST"],
+    )
+    app.add_url_rule(
+        "/scans/<scan_id>/recipe", endpoint="review_scan", view_func=review_scan
     )
     app.add_url_rule("/history", endpoint="history", view_func=history)
     app.add_url_rule("/stats", endpoint="stats", view_func=stats)

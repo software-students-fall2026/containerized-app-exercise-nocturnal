@@ -3,33 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ result.recipe.title }} | Fridge Recipes</title>
+  <title>{{ result.recipe.title }} | Dubious Fridge Chef</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-  <style>
-    .recipe-card section + section {
-      margin-top: 1.5rem;
-    }
-
-    .recipe-card ul,
-    .recipe-card ol {
-      margin-block: 0.5rem 0;
-      padding-inline-start: 1.5rem;
-    }
-
-    .recipe-card li + li {
-      margin-top: 0.35rem;
-    }
-
-    .recipe-card blockquote {
-      margin: 0.75rem 0 0;
-      padding-inline-start: 0.875rem;
-      border-inline-start: 3px solid #cdd8cc;
-    }
-
-    .recipe-nav {
-      margin-top: 1rem;
-    }
-  </style>
+  <script src="{{ url_for('static', filename='scan.js') }}" defer></script>
 </head>
 <body>
   {% set recipe = result.recipe %}
@@ -49,7 +25,7 @@
         <h2 id="ingredients-heading">Ingredients used</h2>
         <ul>
           {% for ingredient in recipe.ingredients_used %}
-            <li>{{ ingredient }}</li>
+            <li>{{ ingredient }}{% if ingredient in quantities %} ({{ quantities[ingredient] }} available){% endif %}</li>
           {% endfor %}
         </ul>
       </section>
@@ -87,31 +63,31 @@
       {% if scan %}
         <section aria-labelledby="scan-heading">
           <h2 id="scan-heading">What was in the fridge</h2>
-          <img src="{{ url_for('scan_image', scan_id=scan._id) }}" alt="The scanned fridge photo" class="scan-photo">
+          {% if scan.image_type in ["image/jpeg", "image/png"] %}
+            <img src="{{ url_for('scan_image', scan_id=scan._id) }}" alt="The scanned fridge photo" class="scan-photo">
+          {% elif scan.image_type %}
+            <a href="{{ url_for('scan_image', scan_id=scan._id) }}" download>Download original photo</a>
+          {% endif %}
           <ul>
             {% for item in scan.detections %}
-              <li>{{ item.name }}{% if item.confidence %} ({{ (item.confidence * 100) | round | int }}% sure){% endif %}</li>
+              <li>{{ item.name }}{% if item.confidence is defined %} ({{ (item.confidence * 100) | round | int }}% sure){% endif %}</li>
             {% endfor %}
           </ul>
         </section>
       {% endif %}
     </article>
 
-    <nav class="recipe-nav" aria-label="Recipe navigation">
-      <a href="{{ url_for('home') }}">Scan another fridge</a>
-      {% if retry_url %}
-       <form method="post" action="{{ retry_url }}" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Cooking up a new one...';">
-         <button type="submit">Try again</button>
-         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-       </form>
-      {% endif %}
-      {% if delete_url %}
-        <form method="post" action="{{ delete_url }}" onsubmit="return confirm('Delete this recipe?')">
-          <button type="submit" class="secondary">Delete recipe</button>
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        </form>
-      {% endif %}
+    <nav class="actions" aria-label="Recipe actions">
+      <form method="post" action="{{ url_for('retry_recipe', recipe_id=result._id) }}" data-status="Generating your recipe…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Try again</button>
+      </form>
+      <form method="post" action="{{ url_for('delete_recipe', recipe_id=result._id) }}" onsubmit="return confirm('Delete this recipe?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="secondary">Delete recipe</button>
+      </form>
     </nav>
+    <p role="status"></p>
   </main>
 </body>
 </html>

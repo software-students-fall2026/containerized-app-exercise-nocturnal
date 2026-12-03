@@ -1,21 +1,20 @@
-const recipeForm = document.getElementById("recipe-form");
-const recipeStatus = document.getElementById("recipe-status");
-const recipeButton = recipeForm.querySelector('button[type="submit"]');
-let submitting = false;
+const form = document.querySelector("form[data-status]");
+const status = document.querySelector('[role="status"]');
+const button = form.querySelector('button[type="submit"]');
 
-recipeForm.addEventListener("submit", (event) => {
-  if (submitting) {
+form.addEventListener("submit", (event) => {
+  if (button.disabled) {
     event.preventDefault();
     return;
   }
 
-  submitting = true;
-  recipeButton.disabled = true;
-  recipeStatus.textContent = "Generating your recipe…";
+  if (event.submitter?.value === "add") return;
+
+  button.disabled = true;
+  status.textContent = form.dataset.status;
 });
 
 window.addEventListener("pageshow", () => {
-  submitting = false;
-  recipeButton.disabled = false;
-  recipeStatus.textContent = "";
+  button.disabled = false;
+  status.textContent = "";
 });

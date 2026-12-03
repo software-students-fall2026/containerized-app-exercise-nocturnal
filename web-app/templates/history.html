@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Recipe history | Fridge Recipes</title>
+  <title>Recipe history | Dubious Fridge Chef</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
 <body>
@@ -11,25 +11,19 @@
     {% include "account_nav.html" %}
     <header class="page-header">
       <h1>Recipe history</h1>
-      <p><a href="{{ url_for('home') }}">Scan another fridge</a></p>
     </header>
 
-    <section class="panel" aria-labelledby="saved-recipes-heading">
-      <h2 id="saved-recipes-heading">Saved recipes</h2>
+    <section class="panel" aria-label="Saved recipes">
 
       {% if recipes %}
-        <ul>
+        <ol reversed>
           {% for entry in recipes %}
-            {% set detail_url = entry.get("detail_url") %}
             <li>
-              {% if detail_url %}
-                <a href="{{ detail_url }}">{{ entry.recipe.title }}</a>
-              {% else %}
-                {{ entry.recipe.title }}
-              {% endif %}
+              <a href="{{ url_for('recipe_detail', recipe_id=entry._id) }}">{{ entry.recipe.title }}</a>
+              {% if entry.recipe.description %}<p>{{ entry.recipe.description }}</p>{% endif %}
             </li>
           {% endfor %}
-        </ul>
+        </ol>
       {% else %}
         <p>Your saved recipes will appear here.</p>
       {% endif %}

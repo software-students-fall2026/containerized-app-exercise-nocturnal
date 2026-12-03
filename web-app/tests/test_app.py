@@ -25,7 +25,6 @@ def client_fixture(db):
         db=db,
         ml_client_url="http://ml-test:5001",
         llm_client_url="http://llm-test:5002",
-        secret_key="test-secret-key",
     )
     app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
     client = app.test_client()
@@ -49,7 +48,7 @@ def user_id_fixture(db):
 def scan_fixture(db, user_id):
     """Store a scan with the original YOLO results."""
     scan = {
-        "image": b"original photo",
+        "image": b"\xff\xd8\xfforiginal photo",
         "user_id": user_id,
         "detections": [
             {"name": "apple", "confidence": 0.95},
@@ -89,7 +88,7 @@ def save_recipe(db, scan_id):
     recipe = {
         "scan_id": ObjectId(scan_id),
         "user_id": scan["user_id"],
-        "recipe": {"title": "Egg Regret"},
+        "recipe": {"title": "Egg Regret", "ingredients_used": ["egg"]},
     }
     return db.recipes.insert_one(recipe).inserted_id
 
@@ -116,21 +115,30 @@ def test_upload_requires_photo(client):
     "detected",
     [[], [{"name": "apple", "confidence": 0.95}]],
 )
-def test_upload_displays_scan(client, scan_id, detected):
+def test_upload_displays_scan(client, db, scan_id, detected, user_id):
     """Show the review form after a successful photo scan."""
+    db.scans.update_one(
+        {"_id": ObjectId(scan_id)},
+        {"$unset": {"user_id": ""}, "$set": {"detections": detected}},
+    )
     ml_response = service_response(payload={"scan_id": scan_id, "detections": detected})
 
     with patch("app.requests.post", return_value=ml_response) as post:
         response = submit_photo(client)
 
+    assert response.status_code == 303
+
+    response = client.get(response.location)
+
     assert response.status_code == 200
     assert f'action="/scans/{scan_id}/recipe"'.encode() in response.data
-    print(response.get_data(as_text=True))
     assert b'name="ingredients"' in response.data
     assert b"Generate dubious recipe" in response.data
+    assert db.scans.find_one({"_id": ObjectId(scan_id)})["user_id"] == user_id
 
     expected_value = b'value="apple"' if detected else b'value=""'
     assert expected_value in response.data
+
     post.assert_called_once()
     assert post.call_args.args == ("http://ml-test:5001/detect",)
     assert post.call_args.kwargs["files"]["image"][0] == "fridge.jpg"
@@ -140,6 +148,7 @@ def test_upload_displays_scan(client, scan_id, detected):
     ("status", "expected", "message"),
     [
         (400, 400, b"Choose a file that contains a valid photo."),
+        (415, 415, b"Please choose a JPEG or PNG photo."),
         (413, 413, b"That photo is too large."),
         (503, 502, b"Ingredient detection is unavailable."),
     ],
@@ -244,39 +253,22 @@ def test_recipe_handles_database_error(client, db, scan_id):
 
 
 def test_recipe_saves_edits_before_calling_service(client, db, scan_id):
-    """Save the final list and forward just the scan ID."""
-    recipe = {
-        "title": "Pear and Carrot Surprise",
-        "description": "A dubious pairing.",
-        "ingredients_used": ["pear", "carrot"],
-        "steps": ["Slice the pear.", "Add grated carrot."],
-        "presentation_note": "Serve on a small plate.",
-        "serving_note": "Serve immediately.",
-    }
+    """Save the final list and pass those edits to the chef."""
+    recipe_id = str(ObjectId())
+    rows = [{"name": "carrot", "quantity": 1}, {"name": "pear", "quantity": 2}]
 
-    def generate(*_args, **_kwargs):
-        scan = db.scans.find_one({"_id": ObjectId(scan_id)})
-        assert scan["confirmed_ingredients"] == ["carrot", "pear"]
-        assert scan["detections"][0]["name"] == "apple"
-        assert scan["image"] == b"original photo"
+    def generate(_url, json, timeout):
+        assert db.scans.find_one()["ingredient_counts"] == json["ingredients"] == rows
+        assert json["scan_id"] == scan_id
+        return service_response(payload={"status": "ready", "recipe_id": recipe_id})
 
-        db.recipes.insert_one({"scan_id": ObjectId(scan_id), "recipe": recipe})
-        return service_response(
-            payload={"status": "ready", "recipe": recipe, "leftovers": []}
+    with patch("app.requests.post", side_effect=generate):
+        response = submit_recipe(
+            client, scan_id, ["carrot", "", " pear "], ["1", "", "2"]
         )
 
-    with patch("app.requests.post", side_effect=generate) as post:
-        response = submit_recipe(client, scan_id, ["carrot", "", " pear "])
-
-    assert response.status_code == 200
-    assert b"Pear and Carrot Surprise" in response.data
-    assert b"Slice the pear." in response.data
-    post.assert_called_once_with(
-        "http://llm-test:5002/recipes",
-        json={"scan_id": scan_id},
-        timeout=130,
-    )
-    assert db.recipes.count_documents({}) == 1
+    assert response.status_code == 303
+    assert response.location == f"/recipes/{recipe_id}"
 
 
 def test_recipe_handles_timeout(client, scan_id):
@@ -347,23 +339,23 @@ def test_history_shows_saved_recipe(client, db, scan_id, user_id):
         }
     )
 
+    db.recipes.insert_one({"user_id": user_id, "recipe": {"title": "Chilled pears"}})
     response = client.get("/history")
 
     assert response.status_code == 200
-    assert b"Pear and Carrot Surprise" in response.data
+    assert response.data.index(b"Chilled pears") < response.data.index(
+        b"Pear and Carrot Surprise"
+    )
 
 
-def test_create_app_uses_configured_database(monkeypatch):
+def test_create_app_uses_configured_database(client, db):
     """Create a MongoDB client when no test database is injected."""
-    mongo_client = Mock()
-    monkeypatch.setenv("MONGO_URI", "mongodb://test-db:27017")
-    monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+    with patch("app.MongoClient", return_value=db.client) as mongo:
+        restarted = create_app().test_client()
 
-    with patch("app.MongoClient", return_value=mongo_client) as mongo:
-        app = create_app()
-
-    mongo.assert_called_once_with("mongodb://test-db:27017")
-    assert app.config["DB"] is mongo_client.fridge
+    mongo.assert_called_once_with("mongodb://db:27017")
+    restarted.set_cookie("session", client.get_cookie("session").value)
+    assert restarted.get("/history").status_code == 200
 
 
 def test_stats_page_with_no_data(client):
@@ -381,7 +373,13 @@ def test_stats_page_counts_and_ranks_ingredients(client, db, user_id):
     db.scans.insert_many(
         [
             {"confirmed_ingredients": ["egg", "milk"], "user_id": user_id},
-            {"confirmed_ingredients": ["egg", "apple"], "user_id": user_id},
+            {
+                "ingredient_counts": [
+                    {"name": "egg", "quantity": 2},
+                    {"name": "apple", "quantity": 1},
+                ],
+                "user_id": user_id,
+            },
             {"confirmed_ingredients": ["egg", "milk"], "user_id": user_id},
             {"detections": [{"name": "pear"}], "user_id": user_id},
         ]
@@ -523,7 +521,7 @@ def test_read_ingredients_combines_quantities(client, db, scan_id):
     names = ["apple", "banana", "apple", "egg", "milk"]
 
     with patch("app.requests.post", return_value=llm_response):
-        submit_recipe(client, scan_id, names, ["2", "0", "1", "x"])
+        submit_recipe(client, scan_id, names, ["2", "1", "1", "1"])
 
     scan = db.scans.find_one({"_id": ObjectId(scan_id)})
     expected = [
@@ -549,12 +547,17 @@ def test_generate_recipe_add_ingredient_blank_row(client, scan_id):
     post.assert_not_called()
 
 
-def test_scan_image_returns_photo(client, scan_id):
+@pytest.mark.parametrize(
+    "data, mime",
+    [(b"\xff\xd8\xffphoto", "image/jpeg"), (b"\x89PNG\r\n\x1a\nphoto", "image/png")],
+)
+def test_scan_image_returns_photo(client, db, scan_id, data, mime):
     """Serve the saved fridge photo."""
+    db.scans.update_one({}, {"$set": {"image": data}})
     response = client.get(f"/scans/{scan_id}/image")
 
-    assert response.status_code == 200
-    assert response.data == b"original photo"
+    assert response.data == data
+    assert response.mimetype == mime
 
 
 def test_scan_image_bad_id(client):
@@ -628,17 +631,21 @@ def test_retry_recipe_unknown_id(client):
 def test_retry_recipe_opens_new_recipe(client, db, scan_id):
     """Open the newest recipe for the scan after trying again."""
     recipe_id = save_recipe(db, scan_id)
+    rows = [{"name": "pear", "quantity": 3}]
+    db.recipes.update_one({"_id": recipe_id}, {"$set": {"ingredients": rows}})
     new_id = save_recipe(db, scan_id)
-    llm_response = service_response(payload={"status": "ready", "recipe": {}})
+    llm_response = service_response(
+        payload={"status": "ready", "recipe_id": str(new_id)}
+    )
 
     with patch("app.requests.post", return_value=llm_response) as post:
         response = client.post(f"/recipes/{recipe_id}/retry")
 
-    assert response.status_code == 302
+    assert response.status_code == 303
     assert response.headers["Location"] == f"/recipes/{new_id}"
     post.assert_called_once_with(
         "http://llm-test:5002/recipes",
-        json={"scan_id": scan_id},
+        json={"scan_id": scan_id, "ingredients": rows},
         timeout=130,
     )
 
@@ -720,9 +727,114 @@ def test_upload_handles_unmatched_scan(client, db, scan_id):
     assert b"Could not save your scan. Upload the photo again." in response.data
 
 
-def test_create_app_requires_secret_key(monkeypatch, db):
-    """Require a secret key to start the app."""
-    monkeypatch.delenv("SECRET_KEY", raising=False)
+@pytest.mark.parametrize("quantity", ["0", "1.5", str(2**63)])
+def test_invalid_quantity(client, db, scan_id, quantity):
+    """reject invalid quantities"""
+    page = submit_recipe(client, scan_id, ["apple"], [quantity])
 
-    with pytest.raises(RuntimeError, match="Set SECRET_KEY"):
-        create_app(db=db)
+    assert page.status_code == 400
+    assert "ingredient_counts" not in db.scans.find_one()
+
+
+def test_private_records(client, db, scan_id):
+    """keep each account's records private"""
+    recipe_id = save_recipe(db, scan_id)
+    client.post("/logout")
+    client.post(
+        "/register", data={"username": "other-cook", "password": "other-password"}
+    )
+
+    assert client.get(f"/scans/{scan_id}/recipe").status_code == 404
+    assert client.get(f"/scans/{scan_id}/image").status_code == 404
+    assert client.get(f"/recipes/{recipe_id}").status_code == 404
+    assert client.post(f"/recipes/{recipe_id}/retry").status_code == 404
+
+    client.post(f"/recipes/{recipe_id}/delete")
+    assert db.recipes.find_one({"_id": recipe_id}) is not None
+
+
+def test_login_and_logout(client):
+    """restore access after login"""
+    credentials = {"username": "test-user", "password": "test-password"}
+
+    assert client.post("/logout", follow_redirects=True).request.path == "/login"
+    assert "/login" in client.get("/history").location
+
+    wrong = {**credentials, "password": "incorrect"}
+    assert client.post("/login", data=wrong).status_code == 400
+
+    home = client.post("/login", data=credentials, follow_redirects=True)
+
+    assert home.request.path == "/"
+    assert b'action="/scans"' in home.data
+
+
+def test_short_password(client):
+    """show minimum password length"""
+    client.post("/logout")
+    assert client.get("/register").status_code == 200
+
+    page = client.post("/register", data={"username": "chef", "password": "short"})
+
+    assert page.status_code == 400
+    assert b"at least 8 characters" in page.data
+
+
+def test_duplicate_username(client):
+    page = client.post(
+        "/register", data={"username": "TEST-USER", "password": "other-password"}
+    )
+    assert b"already taken" in page.data
+
+
+@pytest.mark.parametrize("user_id", ["invalid", str(ObjectId())])
+def test_stale_session(client, user_id):
+    """redirect to login"""
+    with client.session_transaction() as session:
+        session["_user_id"] = user_id
+
+    assert "/login" in client.get("/history").location
+
+
+def test_old_photo_download(client, db, scan_id):
+    """download older formats"""
+    db.scans.update_one({}, {"$set": {"image": b"old format"}})
+    photo = client.get(f"/scans/{scan_id}/image")
+    card = client.get(f"/recipes/{save_recipe(db, scan_id)}")
+
+    assert photo.headers["Content-Disposition"] == "attachment"
+    assert b"Download original photo" in card.data
+
+
+def test_reopen_review(client, db, scan_id):
+    """show the saved amounts"""
+    scan = {"_id": ObjectId(scan_id)}
+    db.scans.update_one(scan, {"$set": {"confirmed_ingredients": ["pear"]}})
+    path = f"/scans/{scan_id}/recipe"
+
+    assert b'value="pear"' in client.get(path).data
+
+    rows = [{"name": "lime", "quantity": 4}]
+    db.scans.update_one(scan, {"$set": {"ingredient_counts": rows}})
+    page = client.get(path)
+
+    assert b'value="lime"' in page.data
+    assert b'value="4"' in page.data
+
+    assert client.get("/scans/bad/recipe").status_code == 404
+
+
+def test_incomplete_old_card(client, db, scan_id):
+    """explain the missing groceries"""
+    recipe_id = save_recipe(db, scan_id)
+    db.recipes.update_one({}, {"$unset": {"recipe.ingredients_used": ""}})
+
+    assert client.post(f"/recipes/{recipe_id}/retry").status_code == 422
+
+
+def test_long_ingredient(client, scan_id):
+    """explain the name limit"""
+    response = client.post(f"/scans/{scan_id}/recipe", data={"ingredients": "x" * 81})
+
+    assert response.status_code == 400
+    assert b"80 characters" in response.data

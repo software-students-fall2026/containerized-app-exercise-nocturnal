@@ -11,11 +11,12 @@ from server import create_app
 def test_saved_recipe(client, db, scan, card):
     result = client.post("/recipes", json=scan)
     assert result.json["status"] == "ready"
-    assert result.json["leftovers"] == ["lime"]
 
     saved = db.recipes.find_one({"scan_id": ObjectId(scan["scan_id"])})
     scan_document = db.scans.find_one({"_id": ObjectId(scan["scan_id"])})
     assert saved["user_id"] == scan_document["user_id"]
+    assert str(saved["_id"]) == result.json["recipe_id"]
+    assert saved["leftovers"] == ["lime"]
     assert saved["recipe"] == card
 
 
@@ -64,17 +65,13 @@ def test_damaged_scan(client, db, scan):
 
 def test_confirmed_ingredients_are_used(client, db, chef, scan):
     """Generate the recipe from the user's confirmed ingredients."""
-    scan_id = ObjectId(scan["scan_id"])
-    confirmed = ["pear", "carrot"]
-    db.scans.update_one(
-        {"_id": scan_id},
-        {"$set": {"confirmed_ingredients": confirmed}},
-    )
+    rows = [{"name": "pear", "quantity": 3}]
+    db.scans.update_one({}, {"$set": {"ingredient_counts": rows}})
 
     response = client.post("/recipes", json=scan)
 
     assert response.status_code == 200
-    chef.assert_called_once_with(confirmed)
+    chef.assert_called_once_with({"pear": 3})
 
 
 def test_load_ingredients_use_confirmed_ingredients(client, db, chef, scan):
@@ -86,7 +83,7 @@ def test_load_ingredients_use_confirmed_ingredients(client, db, chef, scan):
     response = client.post("/recipes", json=scan)
 
     assert response.json["status"] == "ready"
-    chef.assert_called_once_with(["apple", "banana"])
+    chef.assert_called_once_with({"apple": 1, "banana": 1})
 
 
 def test_damaged_confirmed_ingredients(client, db, scan):
@@ -96,3 +93,34 @@ def test_damaged_confirmed_ingredients(client, db, scan):
 
     assert response.status_code == 500
     assert response.json["error"] == "invalid confirmed ingredients"
+
+
+def test_missing_ingredient_name(client, db, scan):
+    db.scans.update_one({}, {"$set": {"ingredient_counts": [{"quantity": 1}]}})
+
+    assert client.post("/recipes", json=scan).status_code == 500
+
+
+def test_reviewed_amounts(client, db, chef, scan):
+    """save the submitted groceries"""
+    rows = [{"name": "pear", "quantity": 3}]
+    response = client.post("/recipes", json={**scan, "ingredients": rows})
+
+    assert response.status_code == 200
+    assert db.recipes.find_one()["ingredients"] == rows
+    chef.assert_called_once_with({"pear": 3})
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "pear",
+        [{"name": "", "quantity": 1}],
+        [{"name": "pear", "quantity": 0}],
+        [{"name": "pear", "quantity": 2**63}],
+    ],
+)
+def test_invalid_amount(client, scan, rows):
+    assert (
+        client.post("/recipes", json={**scan, "ingredients": rows}).status_code == 400
+    )

@@ -1,0 +1,22 @@
+{
+  "max_foods": 8,
+  "max_characters": 2048,
+  "packaging": ["bottle", "carton", "can"],
+  "methods": {
+    "grate": "Grate the {food} over the plate with the patience the guest rarely shows.",
+    "chill": "Chill the {food} until it matches the reception.",
+    "slice": "Slice the {food} into portions too thin to argue over.",
+    "whisk": "Whisk the {food} until it offers a formal apology.",
+    "toast": "Toast the {food} until golden on its more presentable side.",
+    "fold": "Fold the {food} into a heap and call it an architectural decision.",
+    "mash": "Mash the {food} with a fork, leaving one lump for the guest to find.",
+    "arrange": "Arrange the {food} just beyond the reach of the small spoon.",
+    "toss": "Toss the {food} in a bowl and select its least flattering angle."
+  },
+  "plating": [
+    "Set the cutlery a little too far apart.",
+    "Give the guest the saucer that matches absolutely nothing.",
+    "Fold the napkin into a tiny flag of surrender.",
+    "Put a reserved sign beside the least comfortable chair."
+  ]
+}

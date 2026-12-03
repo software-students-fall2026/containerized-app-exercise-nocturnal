@@ -58,3 +58,20 @@ def test_damaged_scan(client, db, scan):
 
     assert response.status_code == 500
     assert response.json["error"] == "invalid saved detections"
+
+
+def test_load_ingredients_use_confirmed_ingredients(client, db, chef, scan):
+    confirmed = ["apple", "banana", "apple"]
+    db.scans.update_one({}, {"$set": {"confirmed_ingredients": confirmed}})
+    response = client.post("/recipes", json=scan)
+
+    assert response.json["status"] == "ready"
+    chef.assert_called_once_with(["apple", "banana"])
+
+
+def test_damaged_confirmed_ingredients(client, db, scan):
+    db.scans.update_one({}, {"$set": {"confirmed_ingredients": "apple"}})
+    response = client.post("/recipes", json=scan)
+
+    assert response.status_code == 500
+    assert response.json["error"] == "invalid confirmed ingredients"

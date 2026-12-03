@@ -9,7 +9,7 @@ import requests
 from bson import ObjectId
 from pymongo.errors import PyMongoError
 
-from app import create_app
+from app import combine_ingredients, create_app
 
 
 @pytest.fixture(name="db")
@@ -59,12 +59,12 @@ def submit_photo(client):
     )
 
 
-def submit_recipe(client, scan_id, ingredients):
+def submit_recipe(client, scan_id, ingredients, quantities=None):
     """Submit the ingredient review form."""
-    return client.post(
-        f"/scans/{scan_id}/recipe",
-        data={"ingredients": ingredients},
-    )
+    data = {"ingredients": ingredients}
+    if quantities is not None:
+        data["quantities"] = quantities
+    return client.post(f"/scans/{scan_id}/recipe", data=data)
 
 
 def save_recipe(db, scan_id):
@@ -456,6 +456,61 @@ def test_delete_recipe_bad_id(client):
     response = client.post("/recipes/invalid/delete")
 
     assert response.status_code == 404
+
+
+def test_combine_ingredients_addition():
+    """Combine detections with same name and total quantity"""
+    actual = combine_ingredients(
+        [
+            {"name": "apple", "confidence": 0.82},
+            {"name": "apple", "quantity": 4},
+            {"name": "banana", "quantity": 2},
+        ]
+    )
+    expected = [
+        {"name": "apple", "quantity": 5},
+        {"name": "banana", "quantity": 2},
+    ]
+
+    assert actual == expected, "Expected repeated names to be added together"
+
+
+def test_combine_ingredients_no_detection():
+    """Return empty list if nothing was detected"""
+    actual = combine_ingredients([])
+    assert actual == [], "Expected nothing when nothing was detected"
+
+
+def test_read_ingredients_combines_quantities(client, db, scan_id):
+    """Repeated names are merged and quantities correct"""
+    llm_response = service_response(payload={"status": "no_ingredients"})
+    names = ["apple", "banana", "apple", "egg", "milk"]
+
+    with patch("app.requests.post", return_value=llm_response):
+        submit_recipe(client, scan_id, names, ["2", "0", "1", "x"])
+
+    scan = db.scans.find_one({"_id": ObjectId(scan_id)})
+    expected = [
+        {"name": "apple", "quantity": 3},
+        {"name": "banana", "quantity": 1},
+        {"name": "egg", "quantity": 1},
+        {"name": "milk", "quantity": 1},
+    ]
+    assert (
+        scan["ingredient_counts"] == expected
+    ), "Expected repeated names and quantities are merged"
+
+
+def test_generate_recipe_add_ingredient_blank_row(client, scan_id):
+    """Add blank row when user wants to add ingredient"""
+    with patch("app.requests.post") as post:
+        response = client.post(
+            f"/scans/{scan_id}/recipe", data={"ingredients": ["apple"], "action": "add"}
+        )
+    assert (
+        response.data.count(b'name="ingredients"') == 2
+    ), "Expected typed ingredient plus one blank row"
+    post.assert_not_called()
 
 
 def test_scan_image_returns_photo(client, scan_id):

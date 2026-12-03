@@ -149,6 +149,17 @@ input {
   width: 100%;
 }
 
+.ingredient-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.quantity {
+  width: 4.5rem;
+  flex: none;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

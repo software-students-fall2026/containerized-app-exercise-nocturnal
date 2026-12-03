@@ -1,11 +1,10 @@
-[![ML-Client-CI](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/ci.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/ci.yml)
-[![Web-App-CI](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/web-app.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/web-app.yml)
-[![LLM-Client-CI](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/llm-client.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/llm-client.yml)
-[![Lint-free](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/lint.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/lint.yml)
-
 # Dubious Fridge Chef
+[![ML Client Tests](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/ci.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/ci.yml)
+[![Web App Tests](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/web-app.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/web-app.yml)
+[![LLM Client Tests](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/llm-client.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/llm-client.yml)
+[![lint-free](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/lint.yml/badge.svg)](https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal/actions/workflows/lint.yml)
 
-Upload a photo of your fridge and have a machine learning client detect ingredients and an LLM client write a dubious recipe using those ingredients. 
+Create an account and upload a fridge photo. Review what Team Nocturnal’s chef thinks he saw, and he’ll write you a recipe using those ingredients. Be warned—the chef is carrying a grudge for some reason. You may be inclined to send this recipe to your worst enemy instead. Your account will save the photo and recipe in case you lose either one. 
 
 ## Task Board
 
@@ -19,37 +18,45 @@ Upload a photo of your fridge and have a machine learning client detect ingredie
 - [Rishi Ajoykumar](https://github.com/ajoykumarrishi)
 - [Matthew Chen](https://github.com/23matthewc)
 
-## Run (Requires Docker Desktop)
+## Run Locally
 
-```bash
-git clone https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal.git
-cd containerized-app-exercise-nocturnal
-```
+You’ll need Docker running with Compose installed. Docker Desktop will do. Our chef requires no configuration. Compose will start MongoDB for you, and you won’t need an `.env` file, API keys, or starter data.
 
-Before starting the app, create a `.env` file in the project root and add a secret key. Generate one in PowerShell with:
+1. Clone the repository.
+   ```bash
+   git clone https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal.git
+   ```
 
-```powershell
-py -c "import secrets; print(secrets.token_hex(32))"
-```
+2. Open the project folder and start the app.
 
-Copy the output into `.env`:
+   ```bash
+   cd containerized-app-exercise-nocturnal
+   docker compose up --build
+   ```
 
-```
-SECRET_KEY=paste-generated-key-here
-```
+3. Open [localhost:8000](http://localhost:8000).
 
-Then run
+## Suggested Test
 
-```bash
-docker compose up --build
-```
+1. Create an account and upload a fridge photo. We have fridge photos available in our test directory. Feel free to use [this photo](machine-learning-client/tests/images/015011cc-fruit_109.jpg).
+2. Review the ingredients and adjust any names or quantities the chef got wrong (he doesn't have the best eyes).
+3. Select **Generate dubious recipe**. You can find the recipe again in **Recipe history** or select **Try again** for another take on the same ingredients. 
 
-Open [http://localhost:5000](http://localhost:5000). Stop with `Ctrl+C`, then `docker compose down`.
+## Safely stop
 
-## Environment variables and starter data
+1. Press `Ctrl+C` in the terminal where the app is running. 
+2. From within the project folder, run:
 
-All required variables are set in `docker-compose.yml`. No starter data. 
+   ```bash
+   docker compose down
+   ```
 
-## Secret configuration files
+Your accounts, photos, and recipes will stay saved. 
 
-If port 5000 is taken, run `cp env.example .env` on Mac/Linux or `copy env.example .env` on Windows, restart, and open [http://localhost:8000](http://localhost:8000).
+## Some drawbacks
+
+- The first time you run the app, it downloads two machine learning models. Sometimes, the web page opens before the chef is ready to cook. This process can take 5–10 minutes, depending on your device and internet connection. 
+- Use a JPEG or PNG image under 10 MB. Convert other images to one of these formats before uploading them, or the chef will reject you. 
+- The chef can count visible items. However, he does not know how much milk is left in your carton, for instance, and may suggest a recipe that you cannot make. 
+- Each recipe considers up to eight ingredients. “Leftovers” lists the ingredients the chef skipped.
+- In one Team Nocturnal test, banana and yogurt became *Banana-Lime Yogurt Parfait*. The lime took credit and contributed nothing.

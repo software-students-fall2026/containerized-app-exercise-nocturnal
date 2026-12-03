@@ -86,7 +86,6 @@ def upload_scan():
     if error:
         return render_template("upload.html", error=error), status
 
-    scan_id = ObjectId(scan["scan_id"])
     try:
         owner_id = current_owner_id()
         update = current_app.config["DB"].scans.update_one(

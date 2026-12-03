@@ -40,7 +40,7 @@ def client_fixture(db):
 
 
 @pytest.fixture(name="user_id")
-def user_id_fixture(client, db):
+def user_id_fixture(db):
     """Return the logged-in test user's ID."""
     return db.users.find_one({"username": "test-user"})["_id"]
 
@@ -627,3 +627,47 @@ def test_history_only_shows_current_users_recipes(client, db):
     assert response.status_code == 200
     assert b"My recipe" in response.data
     assert b"Other user's recipe" not in response.data
+
+
+def test_upload_handles_database_error(client, db, scan_id):
+    """Show an error if MongoDB cannot assign the scan to the user."""
+    ml_response = service_response(payload={"scan_id": scan_id, "detections": []})
+
+    with (
+        patch("app.requests.post", return_value=ml_response),
+        patch.object(
+            type(db.scans),
+            "update_one",
+            side_effect=PyMongoError("database unavailable"),
+        ),
+    ):
+        response = submit_photo(client)
+
+    assert response.status_code == 503
+    assert b"Could not save your scan. Try again." in response.data
+
+
+def test_upload_handles_unmatched_scan(client, db, scan_id):
+    """Show an error if MongoDB does not match the scan."""
+    ml_response = service_response(payload={"scan_id": scan_id, "detections": []})
+
+    with (
+        patch("app.requests.post", return_value=ml_response),
+        patch.object(
+            type(db.scans),
+            "update_one",
+            return_value=Mock(matched_count=0),
+        ),
+    ):
+        response = submit_photo(client)
+
+    assert response.status_code == 503
+    assert b"Could not save your scan. Upload the photo again." in response.data
+
+
+def test_create_app_requires_secret_key(monkeypatch, db):
+    """Require a secret key to start the app."""
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+
+    with pytest.raises(RuntimeError, match="Set SECRET_KEY"):
+        create_app(db=db)

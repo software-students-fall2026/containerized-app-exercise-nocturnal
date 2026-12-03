@@ -225,7 +225,7 @@ def request_recipe(scan_id):
 
     return recipe_response(response)
 
-  
+
 @login_required
 def generate_recipe(scan_id):
     """Save the confirmed ingredients and request a dubious recipe."""

@@ -20,10 +20,20 @@ def read_scan_id(body):
 
 def load_ingredients(scans, scan_id):
     # skip the stored photo
-    scan = scans.find_one({"_id": scan_id}, {"detections": 1})
+    scan = scans.find_one(
+        {"_id": scan_id}, {"detections": 1, "confirmed_ingredients": 1}
+    )
     if scan is None:
         raise NotFound("scan not found")
 
+    # reviewed ingredient list
+    confirmed = scan.get("confirmed_ingredients")
+    if confirmed is not None:
+        if not isinstance(confirmed, list) or not all(
+            isinstance(name, str) for name in confirmed
+        ):
+            raise InternalServerError("invalid confirmed ingredients")
+        return list(dict.fromkeys(confirmed))
     try:
         return ingredient_names(scan["detections"])
     except (KeyError, TypeError) as error:

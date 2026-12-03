@@ -78,6 +78,33 @@ def detect_scan(image):
     return scan, None, 200
 
 
+def combine_ingredients(detections):
+    """Counts repeated detections into one entry per ingredient."""
+    counts = {}
+    for detection in detections:
+        name = detection["name"]
+        counts[name] = counts.get(name, 0) + detection.get("quantity", 1)
+    return [{"name": name, "quantity": quantity} for name, quantity in counts.items()]
+
+
+def read_ingredients(form):
+    """Read the submitted names and quantities into one entry per ingredient."""
+    quantities = form.getlist("quantities")
+    rows = []
+    position = 0
+    for value in form.getlist("ingredients"):
+        name = value.strip()
+        if name:
+            try:
+                quantity = int(quantities[position])
+            except (IndexError, ValueError):
+                quantity = 1
+            quantity = max(quantity, 1)
+            rows.append({"name": name, "quantity": quantity})
+        position += 1
+    return combine_ingredients(rows)
+
+
 @login_required
 def upload_scan():
     """Scan the photo and let the user review the detected ingredients."""
@@ -120,7 +147,7 @@ def upload_scan():
     return render_template(
         "scan.html",
         scan_id=scan["scan_id"],
-        detections=scan["detections"],
+        detections=combine_ingredients(scan["detections"]),
     )
 
 
@@ -131,7 +158,14 @@ def save_confirmed_ingredients(scan_id, ingredients):
     try:
         update = scans.update_one(
             {"_id": ObjectId(scan_id), "user_id": current_owner_id()},
-            {"$set": {"confirmed_ingredients": ingredients}},
+            {
+                "$set": {
+                    "confirmed_ingredients": [
+                        ingredient["name"] for ingredient in ingredients
+                    ],
+                    "ingredient_counts": ingredients,
+                }
+            },
         )
     except PyMongoError:
         current_app.logger.exception("Could not save confirmed ingredients")
@@ -176,6 +210,22 @@ def recipe_response(response):
     return None, message, 502
 
 
+def request_recipe(scan_id):
+    """Ask for a recipe"""
+    llm_url = current_app.config["LLM_CLIENT_URL"]
+    try:
+        response = requests.post(
+            f"{llm_url}/recipes",
+            json={"scan_id": scan_id},
+            timeout=130,
+        )
+    except requests.RequestException:
+        message = "Could not reach recipe generation. Try again."
+        return None, message, 502
+
+    return recipe_response(response)
+
+  
 @login_required
 def generate_recipe(scan_id):
     """Save the confirmed ingredients and request a dubious recipe."""
@@ -183,13 +233,15 @@ def generate_recipe(scan_id):
         message = "The scan could not be found. Upload the photo again."
         return render_template("upload.html", error=message), 400
 
-    ingredients = [
-        value.strip() for value in request.form.getlist("ingredients") if value.strip()
-    ]
+    ingredients = read_ingredients(request.form)
     review = {
         "scan_id": scan_id,
-        "detections": [{"name": name} for name in ingredients],
+        "detections": ingredients,
     }
+
+    if request.form.get("action") == "add":
+        ingredients.append({"name": ""})
+        return render_template("scan.html", **review)
 
     if not ingredients:
         message = "Keep at least one ingredient."
@@ -200,18 +252,7 @@ def generate_recipe(scan_id):
         template = "upload.html" if status == 404 else "scan.html"
         return render_template(template, error=error, **review), status
 
-    llm_url = current_app.config["LLM_CLIENT_URL"]
-    try:
-        response = requests.post(
-            f"{llm_url}/recipes",
-            json={"scan_id": scan_id},
-            timeout=130,
-        )
-    except requests.RequestException:
-        message = "Could not reach recipe generation. Try again."
-        return render_template("scan.html", error=message, **review), 502
-
-    result, error, status = recipe_response(response)
+    result, error, status = request_recipe(scan_id)
     if error:
         template = "upload.html" if status == 404 else "scan.html"
         return render_template(template, error=error, **review), status

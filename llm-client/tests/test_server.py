@@ -75,3 +75,22 @@ def test_confirmed_ingredients_are_used(client, db, chef, scan):
 
     assert response.status_code == 200
     chef.assert_called_once_with(confirmed)
+    
+    
+def test_load_ingredients_use_confirmed_ingredients(client, db, chef, scan):
+    scan_id = ObjectId(scan["scan_id"])
+    confirmed = ["apple", "banana", "apple"]
+    db.scans.update_one({"_id": scan_id}, {"$set": {"confirmed_ingredients": confirmed}})
+    response = client.post("/recipes", json=scan)
+
+    assert response.json["status"] == "ready"
+    chef.assert_called_once_with(["apple", "banana"])
+
+
+def test_damaged_confirmed_ingredients(client, db, scan):
+    scan_id = ObjectId(scan["scan_id"])
+    db.scans.update_one({"_id": scan_id}, {"$set": {"confirmed_ingredients": "apple"}})
+    response = client.post("/recipes", json=scan)
+
+    assert response.status_code == 500
+    assert response.json["error"] == "invalid confirmed ingredients"

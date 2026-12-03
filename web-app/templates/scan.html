@@ -38,14 +38,20 @@
               <label for="ingredient-{{ loop.index }}">
                 Ingredient {{ loop.index }}
               </label>
-              <input id="ingredient-{{ loop.index }}" name="ingredients"
-                     type="text" value="{{ ingredient.name }}">
+              <div class="ingredient-row">
+                <input id="ingredient-{{ loop.index }}" name="ingredients"
+                  type="text" value="{{ ingredient.name }}">
+                <label for="quantity-{{ loop.index }}">x</label>
+                <input id="quantity-{{ loop.index }}" class="quantity" name="quantities"
+                  type="text" value="{{ ingredient.quantity or 1}}">
+              </div>
             </div>
           {% endfor %}
         </div>
 
         <div class="actions">
           <button type="submit">Generate dubious recipe</button>
+          <button type="submit" name="action" value="add" class="secondary">Add ingredient</button>
         </div>
       </form>
 

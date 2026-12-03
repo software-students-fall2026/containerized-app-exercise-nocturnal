@@ -26,6 +26,14 @@ def load_ingredients(scans, scan_id):
     if scan is None or scan.get("user_id") is None:
         raise NotFound("scan not found")
 
+    # reviewed ingredient list
+    confirmed = scan.get("confirmed_ingredients")
+    if confirmed is not None:
+        if not isinstance(confirmed, list) or not all(
+            isinstance(name, str) for name in confirmed
+        ):
+            raise InternalServerError("invalid confirmed ingredients")
+        return list(dict.fromkeys(confirmed))
     try:
         if "confirmed_ingredients" in scan:
             names = list(dict.fromkeys(scan["confirmed_ingredients"]))

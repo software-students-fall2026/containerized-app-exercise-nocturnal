@@ -2,6 +2,7 @@
 
 from io import BytesIO
 
+from PIL import Image
 from pymongo import MongoClient
 
 from server import create_app
@@ -42,7 +43,7 @@ def test_saves_detections(client, scans, photo):
 
     assert str(scan["_id"]) == body["scan_id"]
     assert scan["detections"] == body["detections"]
-    assert set(scan) == {"_id", "image", "detections"}
+    assert scan["image_type"] == "image/jpeg"
 
 
 def test_requires_image(client, scans):
@@ -57,12 +58,36 @@ def test_requires_image(client, scans):
 
 def test_rejects_invalid_image(client, scans):
     """check that invalid images are rejected"""
-    response = client.post("/detect", data={"image": (BytesIO(b"invalid"), "bad.jpg")})
+    for data in (b"", b"invalid", b"\xff\xd8\xff"):
+        response = client.post("/detect", data={"image": (BytesIO(data), "bad.jpg")})
 
-    assert response.status_code == 400
-    assert response.get_json()["error"] == "invalid image"
+        assert response.status_code == 400
+        assert response.get_json()["error"] == "invalid image"
 
     assert scans.count_documents({}) == 0
+
+
+def test_photo_format(client, scans):
+    """check the photo format"""
+    photo = BytesIO()
+    Image.new("RGB", (4, 4)).save(photo, "GIF")
+    heic = b"\x00\x00\x00\x18ftypheic"
+
+    for data in (photo.getvalue(), heic):
+        response = client.post("/detect", data={"image": (BytesIO(data), "fridge.jpg")})
+
+        assert response.status_code == 415
+
+    assert scans.count_documents({}) == 0
+
+
+def test_pixel_limit(client, photo, monkeypatch):
+    """reject oversized dimensions"""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+
+    response = client.post("/detect", data={"image": (BytesIO(photo), "fridge.jpg")})
+
+    assert response.status_code == 400
 
 
 def test_rejects_large_image(client, scans):

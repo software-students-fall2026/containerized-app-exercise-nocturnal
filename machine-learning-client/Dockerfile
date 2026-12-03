@@ -1,30 +1,20 @@
-ARG PYTHON_VERSION=3.14
-FROM python:${PYTHON_VERSION}-slim
-
+FROM python:3.14-slim AS python
 WORKDIR /app
-
 # yolo uses opencv
-# opencv needs libxcb
-RUN apt-get update && apt-get install -y libxcb1
+RUN apt-get update && apt-get install -y --no-install-recommends libxcb1 libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
 
-# opencv needs libgl
-RUN apt-get install -y libgl1
-
-# opencv needs glib
-RUN apt-get install -y libglib2.0-0
-
+FROM python AS weights
 # clip needs git
-RUN apt-get install -y git
-
-COPY requirements.txt ./
-RUN pip3 install -r requirements.txt
-
-COPY model.py ./
-COPY groceries.json ./
-
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --no-cache-dir -c requirements.txt ultralytics pillow torch torchvision flask pymongo clip
+COPY prepare.py groceries.json ./
 # download yolo and set labels
-RUN python3 -c "from model import prepare_model; prepare_model()"
+RUN python -c "from prepare import prepare_model; prepare_model()"
 
-ADD . .
-
-CMD ["python3", "-m", "flask", "--app", "server:create_app", "run", "--host=0.0.0.0", "--port=5001"]
+FROM python
+COPY --from=weights /usr/local/lib/ /usr/local/lib/
+COPY --from=weights /app/kitchen-world.pt .
+COPY model.py server.py ./
+EXPOSE 5000
+CMD ["python", "-m", "flask", "--app", "server:create_app", "run", "--host=0.0.0.0"]

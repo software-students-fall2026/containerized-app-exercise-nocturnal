@@ -3,34 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fridge Recipes</title>
+  <title>Dubious Fridge Chef</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="{{ url_for('static', filename='scan.js') }}" defer></script>
 </head>
 <body>
   <main class="page">
     {% include "account_nav.html" %}
     <header class="page-header">
-      <h1>Fridge Recipes</h1>
-      <p>Upload a photo of your fridge to see what you can make.</p>
+      <h1>Dubious Fridge Chef</h1>
+      <p>Upload a fridge photo for a dubious recipe.</p>
     </header>
 
-    <section class="panel" aria-labelledby="photo-heading">
-      <h2 id="photo-heading">Scan your fridge</h2>
+    <section class="panel" aria-label="Scan your fridge">
 
       {% if error %}
         <p class="error" role="alert">{{ error }}</p>
       {% endif %}
 
       <form action="{{ url_for('upload_scan') }}" method="post"
-            enctype="multipart/form-data">
+            enctype="multipart/form-data" data-status="Looking for ingredients…">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="field">
           <label for="fridge-photo">Fridge photo</label>
           <input id="fridge-photo" name="image" type="file"
-                 accept="image/*" required>
+                 accept="image/jpeg,image/png" aria-describedby="photo-limit" required>
+          <small id="photo-limit">Choose a JPEG or PNG photo under 10 MB.</small>
         </div>
         <button type="submit">Scan fridge</button>
       </form>
+      <p role="status"></p>
     </section>
   </main>
 </body>

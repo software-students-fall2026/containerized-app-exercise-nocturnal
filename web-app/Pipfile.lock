@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "9776181cf0952904b600624a6cdd234813fc1aa6cedec209552dc80dacae9470"
+            "sha256": "d10aa3123d5ae8b7c2d236cb5b8f302b4e69f21a1277586e17855357bf5b17c4"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -284,6 +284,24 @@
             "index": "pypi",
             "markers": "python_version >= '3.9'",
             "version": "==3.1.3"
+        },
+        "flask-login": {
+            "hashes": [
+                "sha256:5e23d14a607ef12806c699590b89d0f0e0d67baeec599d75947bf9c147330333",
+                "sha256:849b25b82a436bf830a054e74214074af59097171562ab10bfa999e6b78aae5d"
+            ],
+            "index": "pypi",
+            "markers": "python_version >= '3.7'",
+            "version": "==0.6.3"
+        },
+        "flask-wtf": {
+            "hashes": [
+                "sha256:61d5dabc50c3df885c297dcbd80810443a5d632106c8a69cab8ce740f0cdd7cc",
+                "sha256:dc5e3a4ce97f75c47bf6c1c72ad2c3b7bdf579a2ed13aebcc5d3d81fe2571160"
+            ],
+            "index": "pypi",
+            "markers": "python_version >= '3.10'",
+            "version": "==1.3.0"
         },
         "idna": {
             "hashes": [
@@ -795,6 +813,14 @@
             ],
             "markers": "python_version >= '3.9'",
             "version": "==3.1.9"
+        },
+        "wtforms": {
+            "hashes": [
+                "sha256:72b90d5d921bd3119252069cf0301e9c13915f9e52792652bc91c5dda4b79e56",
+                "sha256:7b00c73f8670f35d4edb0293dcd81b980528bee72fd662b182aaba27ae570b93"
+            ],
+            "markers": "python_version >= '3.10'",
+            "version": "==3.2.2"
         }
     },
     "develop": {

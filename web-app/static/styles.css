@@ -70,7 +70,7 @@ body::after {
 .page {
   position: relative;
   z-index: 1;
-  width: min(100% - 2rem, 44rem);
+  width: min(100% - 2rem, 54rem);
   margin-inline: auto;
   padding-block: clamp(2rem, 6vw, 3.5rem);
 }
@@ -208,4 +208,27 @@ button.secondary {
   margin-top: 0.75rem;
   border-radius: 0.75rem;
   object-fit: cover;
+}
+
+.account-nav {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.account-nav form {
+  display: block;
+  margin: 0;
+}
+
+.account-nav a {
+  color: #24563c;
+  font-weight: 600;
+}
+
+.account-name {
+  font-weight: 700;
 }

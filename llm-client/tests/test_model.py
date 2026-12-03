@@ -31,7 +31,9 @@ def reply(card, reason="stop"):
     )
 
 
-def test_complete_card(card):
+def test_complete_card(card, monkeypatch):
+    monkeypatch.setenv("CHEF_MODEL", "test-model")
+
     with patch("model.urlopen", return_value=reply(card)):
         assert generate_recipe(["cucumber"]) == card
 

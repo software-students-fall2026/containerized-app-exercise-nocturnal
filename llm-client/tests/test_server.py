@@ -14,6 +14,8 @@ def test_saved_recipe(client, db, scan, card):
     assert result.json["leftovers"] == ["lime"]
 
     saved = db.recipes.find_one({"scan_id": ObjectId(scan["scan_id"])})
+    scan_document = db.scans.find_one({"_id": ObjectId(scan["scan_id"])})
+    assert saved["user_id"] == scan_document["user_id"]
     assert saved["recipe"] == card
 
 
@@ -58,3 +60,18 @@ def test_damaged_scan(client, db, scan):
 
     assert response.status_code == 500
     assert response.json["error"] == "invalid saved detections"
+
+
+def test_confirmed_ingredients_are_used(client, db, chef, scan):
+    """Generate the recipe from the user's confirmed ingredients."""
+    scan_id = ObjectId(scan["scan_id"])
+    confirmed = ["pear", "carrot"]
+    db.scans.update_one(
+        {"_id": scan_id},
+        {"$set": {"confirmed_ingredients": confirmed}},
+    )
+
+    response = client.post("/recipes", json=scan)
+
+    assert response.status_code == 200
+    chef.assert_called_once_with(confirmed)

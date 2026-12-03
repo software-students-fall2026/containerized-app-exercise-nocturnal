@@ -9,6 +9,8 @@ black = "*"
 flask = "*"
 pymongo = "*"
 requests = "*"
+flask-login = "*"
+flask-wtf = "*"
 
 [dev-packages]
 pytest = "*"

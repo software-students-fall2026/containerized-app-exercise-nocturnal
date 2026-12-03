@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create account | Fridge Recipes</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>Create account</h1>
+      <p>Your account and recipes stay in this local app database.</p>
+    </header>
+
+    <section class="panel">
+      {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+      {% endif %}
+
+      <form action="{{ url_for('auth.register') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text"
+                 maxlength="40" autocomplete="username" required>
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password"
+                 minlength="8" autocomplete="new-password" required>
+        </div>
+
+        <button type="submit">Create account</button>
+      </form>
+
+      <p>Already registered? <a href="{{ url_for('auth.login') }}">Log in</a></p>
+    </section>
+  </main>
+</body>
+</html>

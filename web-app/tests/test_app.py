@@ -25,16 +25,32 @@ def client_fixture(db):
         db=db,
         ml_client_url="http://ml-test:5001",
         llm_client_url="http://llm-test:5002",
+        secret_key="test-secret-key",
     )
-    app.config["TESTING"] = True
-    return app.test_client()
+    app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+    client = app.test_client()
+    credentials = {
+        "username": "test-user",
+        "password": "test-password",
+    }
+    client.post("/register", data=credentials)
+    client.post("/login", data=credentials)
+
+    return client
+
+
+@pytest.fixture(name="user_id")
+def user_id_fixture(client, db):
+    """Return the logged-in test user's ID."""
+    return db.users.find_one({"username": "test-user"})["_id"]
 
 
 @pytest.fixture(name="scan_id")
-def scan_fixture(db):
+def scan_fixture(db, user_id):
     """Store a scan with the original YOLO results."""
     scan = {
         "image": b"original photo",
+        "user_id": user_id,
         "detections": [
             {"name": "apple", "confidence": 0.95},
             {"name": "carrot", "confidence": 0.87},
@@ -69,7 +85,12 @@ def submit_recipe(client, scan_id, ingredients):
 
 def save_recipe(db, scan_id):
     """Store a saved recipe."""
-    recipe = {"scan_id": ObjectId(scan_id), "recipe": {"title": "Egg Regret"}}
+    scan = db.scans.find_one({"_id": ObjectId(scan_id)})
+    recipe = {
+        "scan_id": ObjectId(scan_id),
+        "user_id": scan["user_id"],
+        "recipe": {"title": "Egg Regret"},
+    }
     return db.recipes.insert_one(recipe).inserted_id
 
 
@@ -104,6 +125,7 @@ def test_upload_displays_scan(client, scan_id, detected):
 
     assert response.status_code == 200
     assert f'action="/scans/{scan_id}/recipe"'.encode() in response.data
+    print(response.get_data(as_text=True))
     assert b'name="ingredients"' in response.data
     assert b"Generate dubious recipe" in response.data
 
@@ -315,11 +337,12 @@ def test_recipe_handles_unreadable_response(client, scan_id):
     assert b"Recipe generation returned an unreadable response." in response.data
 
 
-def test_history_shows_saved_recipe(client, db, scan_id):
+def test_history_shows_saved_recipe(client, db, scan_id, user_id):
     """Display the title of a recipe saved by the recipe service."""
     db.recipes.insert_one(
         {
             "scan_id": ObjectId(scan_id),
+            "user_id": user_id,
             "recipe": {"title": "Pear and Carrot Surprise"},
         }
     )
@@ -334,6 +357,7 @@ def test_create_app_uses_configured_database(monkeypatch):
     """Create a MongoDB client when no test database is injected."""
     mongo_client = Mock()
     monkeypatch.setenv("MONGO_URI", "mongodb://test-db:27017")
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key")
 
     with patch("app.MongoClient", return_value=mongo_client) as mongo:
         app = create_app()
@@ -352,17 +376,17 @@ def test_stats_page_with_no_data(client):
     assert b"Confirm some ingredients to see them here." in response.data
 
 
-def test_stats_page_counts_and_ranks_ingredients(client, db):
+def test_stats_page_counts_and_ranks_ingredients(client, db, user_id):
     """Count scans and recipes and rank confirmed ingredients."""
     db.scans.insert_many(
         [
-            {"confirmed_ingredients": ["egg", "milk"]},
-            {"confirmed_ingredients": ["egg", "apple"]},
-            {"confirmed_ingredients": ["egg", "milk"]},
-            {"detections": [{"name": "pear"}]},
+            {"confirmed_ingredients": ["egg", "milk"], "user_id": user_id},
+            {"confirmed_ingredients": ["egg", "apple"], "user_id": user_id},
+            {"confirmed_ingredients": ["egg", "milk"], "user_id": user_id},
+            {"detections": [{"name": "pear"}], "user_id": user_id},
         ]
     )
-    db.recipes.insert_one({"recipe": {"title": "Egg Test"}})
+    db.recipes.insert_one({"recipe": {"title": "Egg Test"}, "user_id": user_id})
 
     response = client.get("/stats")
     page = response.data
@@ -377,10 +401,10 @@ def test_stats_page_counts_and_ranks_ingredients(client, db):
     assert page.index(b"egg (3)") < page.index(b"milk (2)") < page.index(b"apple (1)")
 
 
-def test_stats_page_shows_top_ten_only(client, db):
+def test_stats_page_shows_top_ten_only(client, db, user_id):
     """Limit the ranking to ten ingredients."""
     names = [f"food{number:02d}" for number in range(12)]
-    db.scans.insert_one({"confirmed_ingredients": names})
+    db.scans.insert_one({"confirmed_ingredients": names, "user_id": user_id})
 
     response = client.get("/stats")
 
@@ -396,9 +420,12 @@ def test_home_page_links_to_stats(client):
     assert b'href="/stats"' in response.data
 
 
-def test_recipe_detail_shows_saved_recipe(client, db):
+def test_recipe_detail_shows_saved_recipe(client, db, user_id):
     """Show a saved recipe detail page."""
-    recipe = {"recipe": {"title": "Egg Regret", "steps": ["Crack the egg."]}}
+    recipe = {
+        "recipe": {"title": "Egg Regret", "steps": ["Crack the egg."]},
+        "user_id": user_id,
+    }
     recipe_id = db.recipes.insert_one(recipe).inserted_id
 
     response = client.get(f"/recipes/{recipe_id}")
@@ -422,27 +449,36 @@ def test_recipe_detail_unknown_id(client):
     assert response.status_code == 404
 
 
-def test_history_links_to_recipe_detail(client, db):
+def test_history_links_to_recipe_detail(client, db, user_id):
     """Link each history entry to its detail page."""
-    recipe_id = db.recipes.insert_one({"recipe": {"title": "Egg Regret"}}).inserted_id
+    recipe_id = db.recipes.insert_one(
+        {
+            "recipe": {"title": "Egg Regret"},
+            "user_id": user_id,
+        }
+    ).inserted_id
 
     response = client.get("/history")
 
     assert f'href="/recipes/{recipe_id}"'.encode() in response.data
 
 
-def test_recipe_detail_has_delete_button(client, db):
+def test_recipe_detail_has_delete_button(client, db, user_id):
     """Show a delete button on a saved recipe."""
-    recipe_id = db.recipes.insert_one({"recipe": {"title": "Egg Regret"}}).inserted_id
+    recipe_id = db.recipes.insert_one(
+        {"recipe": {"title": "Egg Regret"}, "user_id": user_id}
+    ).inserted_id
 
     response = client.get(f"/recipes/{recipe_id}")
 
     assert f'action="/recipes/{recipe_id}/delete"'.encode() in response.data
 
 
-def test_delete_recipe_removes_it(client, db):
+def test_delete_recipe_removes_it(client, db, user_id):
     """Delete the recipe and send the user back to history."""
-    recipe_id = db.recipes.insert_one({"recipe": {"title": "Egg Regret"}}).inserted_id
+    recipe_id = db.recipes.insert_one(
+        {"recipe": {"title": "Egg Regret"}, "user_id": user_id}
+    ).inserted_id
 
     response = client.post(f"/recipes/{recipe_id}/delete")
 
@@ -480,9 +516,13 @@ def test_scan_image_unknown_id(client):
     assert response.status_code == 404
 
 
-def test_recipe_detail_shows_scan(client, db, scan_id):
+def test_recipe_detail_shows_scan(client, db, scan_id, user_id):
     """Show fridge photo and detections on a recipe."""
-    recipe = {"scan_id": ObjectId(scan_id), "recipe": {"title": "Egg Regret"}}
+    recipe = {
+        "scan_id": ObjectId(scan_id),
+        "recipe": {"title": "Egg Regret"},
+        "user_id": user_id,
+    }
     recipe_id = db.recipes.insert_one(recipe).inserted_id
 
     response = client.get(f"/recipes/{recipe_id}")
@@ -546,3 +586,44 @@ def test_retry_recipe_opens_new_recipe(client, db, scan_id):
         json={"scan_id": scan_id},
         timeout=130,
     )
+
+
+def test_history_requires_login(db):
+    """Redirect unlogged-in visitors to login."""
+    app = create_app(db=db, secret_key="test-secret-key")
+    app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+
+    response = app.test_client().get("/history")
+
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
+def test_history_only_shows_current_users_recipes(client, db):
+    """Hide another user's recipe from history."""
+    test_user_id = db.users.find_one({"username": "test-user"})["_id"]
+    other_user_id = db.users.insert_one(
+        {
+            "username": "other-user",
+            "password": "unused",
+        }
+    ).inserted_id
+
+    db.recipes.insert_many(
+        [
+            {
+                "user_id": test_user_id,
+                "recipe": {"title": "My recipe"},
+            },
+            {
+                "user_id": other_user_id,
+                "recipe": {"title": "Other user's recipe"},
+            },
+        ]
+    )
+
+    response = client.get("/history")
+
+    assert response.status_code == 200
+    assert b"My recipe" in response.data
+    assert b"Other user's recipe" not in response.data

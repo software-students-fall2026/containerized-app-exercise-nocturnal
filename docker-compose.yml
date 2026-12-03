@@ -2,32 +2,19 @@ services:
   web-app:
     build: ./web-app
     ports:
-      - ${WEB_PORT:-5000}:5000
-    environment:
-      MONGO_URI: mongodb://db:27017
-      ML_CLIENT_URL: http://ml-client:5001
-      LLM_CLIENT_URL: http://llm-client:5002
-      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in the root .env file}
+      - "8000:5000"
     depends_on:
       - db
       - ml-client
       - llm-client
 
-  llm-client:
-    build: ./llm-client
-    environment:
-      MONGO_URI: mongodb://db:27017
-    depends_on:
-      - db
-    volumes:
-      - ollama-data:/root/.ollama
-
   ml-client:
     build: ./machine-learning-client
-    environment:
-      MONGO_URI: mongodb://db:27017
-    depends_on:
-      - db
+
+  llm-client:
+    build: ./llm-client
+    volumes:
+      - ollama-data:/root/.ollama
 
   db:
     image: mongo:9

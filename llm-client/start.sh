@@ -22,8 +22,8 @@ until ollama list >/dev/null 2>&1; do
     sleep 1
 done
 
-ollama create "$CHEF_MODEL" -f Modelfile
-flask --app server run --host=0.0.0.0 --port=5002 &
+ollama create dubious-chef -f Modelfile
+flask --app server run --host=0.0.0.0 --port=5000 &
 
 # exit with either service
 wait -n

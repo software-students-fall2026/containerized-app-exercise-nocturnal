@@ -1,15 +1,17 @@
-name: ML Client CI
+name: ML Client Tests
 
 on:
   push:
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    paths:
+      - "machine-learning-client/**"
+      - ".github/workflows/ci.yml"
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
@@ -20,9 +22,31 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: machine-learning-client/requirements.txt
 
-      - name: Install Python and packages
-        run: docker build --build-arg PYTHON_VERSION=${{ matrix.python-version }} -t machine-learning-client .
+      - name: Install OpenCV libraries
+        run: sudo apt-get update && sudo apt-get install -y libxcb1 libgl1 libglib2.0-0
+
+      - name: Install Python packages
+        run: python -m pip install -r requirements.txt
+
+      - name: Cache model downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            machine-learning-client/yolov8s-worldv2.pt
+            ~/.cache/clip
+          key: yolo-world-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('machine-learning-client/prepare.py', 'machine-learning-client/requirements.txt') }}
+
+      - name: Prepare ingredient labels
+        run: python -c "from prepare import prepare_model; prepare_model()"
+
+      - name: Build Python modules
+        run: python -m compileall -q prepare.py model.py server.py
 
       - name: Confirm 100% Test Coverage
-        run: docker run --rm machine-learning-client python -m pytest --cov=model --cov=server --cov-report=term-missing --cov-fail-under=100
+        run: python -m pytest --cov=prepare --cov=model --cov=server --cov-report=term-missing --cov-fail-under=100

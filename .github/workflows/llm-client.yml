@@ -1,15 +1,17 @@
-name: LLM Client CI
+name: LLM Client Tests
 
 on:
   push:
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    paths:
+      - "llm-client/**"
+      - ".github/workflows/llm-client.yml"
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
@@ -20,9 +22,17 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: llm-client/requirements.txt
 
-      - name: Install Python and packages
-        run: docker build --build-arg PYTHON_VERSION=${{ matrix.python-version }} -t llm-client .
+      - name: Install Python packages
+        run: python -m pip install -r requirements.txt
+
+      - name: Build Python modules
+        run: python -m compileall -q model.py server.py
 
       - name: Confirm 100% Test Coverage
-        run: docker run --rm llm-client python -m pytest --cov=model --cov=server --cov-report=term-missing --cov-fail-under=100
+        run: python -m pytest --cov=model --cov=server --cov-report=term-missing --cov-fail-under=100

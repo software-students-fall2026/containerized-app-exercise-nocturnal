@@ -24,6 +24,23 @@ Upload a photo of your fridge and have a machine learning client detect ingredie
 ```bash
 git clone https://github.com/software-students-fall2026/containerized-app-exercise-nocturnal.git
 cd containerized-app-exercise-nocturnal
+```
+
+Before starting the app, create a `.env` file in the project root and add a secret key. Generate one in PowerShell with:
+
+```powershell
+py -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Copy the output into `.env`:
+
+```
+SECRET_KEY=paste-generated-key-here
+```
+
+Then run
+
+```bash
 docker compose up --build
 ```
 
@@ -34,7 +51,5 @@ Open [http://localhost:5000](http://localhost:5000). Stop with `Ctrl+C`, then `d
 All required variables are set in `docker-compose.yml`. No starter data. 
 
 ## Secret configuration files
-
-None are required. 
 
 If port 5000 is taken, run `cp env.example .env` on Mac/Linux or `copy env.example .env` on Windows, restart, and open [http://localhost:8000](http://localhost:8000).

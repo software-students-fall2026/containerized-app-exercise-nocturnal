@@ -16,8 +16,19 @@ from flask import (
 )
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
+from flask_login import login_required, current_user
+from flask_wtf.csrf import CSRFProtect
+from auth import auth, login_manager
+
+csrf = CSRFProtect()
 
 
+def current_owner_id():
+    """Return the logged-in user's MongoDB ID."""
+    return ObjectId(current_user.get_id())
+
+
+@login_required
 def home():
     """Show the photo upload page."""
     return render_template("upload.html")
@@ -94,12 +105,44 @@ def read_ingredients(form):
     return combine_ingredients(rows)
 
 
+@login_required
 def upload_scan():
     """Scan the photo and let the user review the detected ingredients."""
     scan, error, status = detect_scan(request.files.get("image"))
 
     if error:
         return render_template("upload.html", error=error), status
+
+    try:
+        owner_id = current_owner_id()
+        update = current_app.config["DB"].scans.update_one(
+            {
+                "_id": ObjectId(scan["scan_id"]),
+                "$or": [
+                    {"user_id": {"$exists": False}},
+                    {"user_id": owner_id},
+                ],
+            },
+            {"$set": {"user_id": owner_id}},
+        )
+    except PyMongoError:
+        current_app.logger.exception("Could not assign scan to user")
+        return (
+            render_template(
+                "upload.html",
+                error="Could not save your scan. Try again.",
+            ),
+            503,
+        )
+
+    if update.matched_count == 0:
+        return (
+            render_template(
+                "upload.html",
+                error="Could not save your scan. Upload the photo again.",
+            ),
+            503,
+        )
 
     return render_template(
         "scan.html",
@@ -114,7 +157,7 @@ def save_confirmed_ingredients(scan_id, ingredients):
 
     try:
         update = scans.update_one(
-            {"_id": ObjectId(scan_id)},
+            {"_id": ObjectId(scan_id), "user_id": current_owner_id()},
             {
                 "$set": {
                     "confirmed_ingredients": [
@@ -183,6 +226,7 @@ def request_recipe(scan_id):
     return recipe_response(response)
 
 
+@login_required
 def generate_recipe(scan_id):
     """Save the confirmed ingredients and request a dubious recipe."""
     if not ObjectId.is_valid(scan_id):
@@ -216,11 +260,12 @@ def generate_recipe(scan_id):
     return render_template("recipe.html", result=result)
 
 
+@login_required
 def history():
     """Show saved recipes."""
     recipes = list(
         current_app.config["DB"]
-        .recipes.find({}, {"recipe": 1, "scan_id": 1})
+        .recipes.find({"user_id": current_owner_id()}, {"recipe": 1, "scan_id": 1})
         .sort("_id", -1)
     )
     for entry in recipes:
@@ -228,27 +273,40 @@ def history():
     return render_template("history.html", recipes=recipes)
 
 
+@login_required
 def scan_image(scan_id):
     """Serve the fridge photo saved with a scan."""
     if not ObjectId.is_valid(scan_id):
         abort(404)
     scan = current_app.config["DB"].scans.find_one(
-        {"_id": ObjectId(scan_id)}, {"image": 1}
+        {"_id": ObjectId(scan_id), "user_id": current_owner_id()}
     )
     if scan is None or not scan.get("image"):
         abort(404)
     return Response(scan["image"], mimetype="image/jpeg")
 
 
+@login_required
 def recipe_detail(recipe_id, error=None):
     """Show one saved recipe with fridge photo and buttons."""
     if not ObjectId.is_valid(recipe_id):
         abort(404)
     db = current_app.config["DB"]
-    entry = db.recipes.find_one({"_id": ObjectId(recipe_id)})
+    entry = db.recipes.find_one(
+        {"_id": ObjectId(recipe_id), "user_id": current_owner_id()}
+    )
+
     if entry is None:
         abort(404)
-    scan = db.scans.find_one({"_id": entry.get("scan_id")}, {"image": 0})
+
+    scan = db.scans.find_one(
+        {
+            "_id": entry.get("scan_id"),
+            "user_id": current_owner_id(),
+        },
+        {"image": 0},
+    )
+
     return render_template(
         "recipe.html",
         result=entry,
@@ -259,11 +317,14 @@ def recipe_detail(recipe_id, error=None):
     )
 
 
+@login_required
 def retry_recipe(recipe_id):
     """Ask for a new recipe from the same scan."""
     if not ObjectId.is_valid(recipe_id):
         abort(404)
-    entry = current_app.config["DB"].recipes.find_one({"_id": ObjectId(recipe_id)})
+    entry = current_app.config["DB"].recipes.find_one(
+        {"_id": ObjectId(recipe_id), "user_id": current_owner_id()}
+    )
     if entry is None:
         abort(404)
 
@@ -283,25 +344,34 @@ def retry_recipe(recipe_id):
         return recipe_detail(recipe_id, error), status
 
     newest = current_app.config["DB"].recipes.find_one(
-        {"scan_id": entry.get("scan_id")}, sort=[("_id", -1)]
+        {
+            "scan_id": entry.get("scan_id"),
+            "user_id": current_owner_id(),
+        },
+        sort=[("_id", -1)],
     )
     return redirect(url_for("recipe_detail", recipe_id=newest["_id"]))
 
 
+@login_required
 def delete_recipe(recipe_id):
     """Delete one saved recipe and go back to history."""
     if not ObjectId.is_valid(recipe_id):
         abort(404)
-    current_app.config["DB"].recipes.delete_one({"_id": ObjectId(recipe_id)})
+    current_app.config["DB"].recipes.delete_one(
+        {"_id": ObjectId(recipe_id), "user_id": current_owner_id()}
+    )
     return redirect(url_for("history"))
 
 
+@login_required
 def stats():
     """Show totals and the most common ingredients"""
     db = current_app.config["DB"]
     top_ingredients = list(
         db.scans.aggregate(
             [
+                {"$match": {"user_id": current_owner_id()}},
                 {"$unwind": "$confirmed_ingredients"},
                 {"$group": {"_id": "$confirmed_ingredients", "count": {"$sum": 1}}},
                 {"$sort": {"count": -1, "_id": 1}},
@@ -311,13 +381,13 @@ def stats():
     )
     return render_template(
         "stats.html",
-        scan_count=db.scans.count_documents({}),
-        recipe_count=db.recipes.count_documents({}),
+        scan_count=db.scans.count_documents({"user_id": current_owner_id()}),
+        recipe_count=db.recipes.count_documents({"user_id": current_owner_id()}),
         top_ingredients=top_ingredients,
     )
 
 
-def create_app(db=None, ml_client_url=None, llm_client_url=None):
+def create_app(db=None, ml_client_url=None, llm_client_url=None, secret_key=None):
     """Create and configure the Flask app."""
     app = Flask(__name__)
 
@@ -325,7 +395,17 @@ def create_app(db=None, ml_client_url=None, llm_client_url=None):
         mongo_uri = os.environ.get("MONGO_URI", "mongodb://127.0.0.1:27017")
         db = MongoClient(mongo_uri).fridge
 
+    app.config["SECRET_KEY"] = secret_key or os.environ.get("SECRET_KEY")
+    if not app.config["SECRET_KEY"]:
+        raise RuntimeError("Set SECRET_KEY before starting the web app.")
+
     app.config["DB"] = db
+    db.users.create_index("username", unique=True)
+
+    login_manager.init_app(app)
+    csrf.init_app(app)
+    app.register_blueprint(auth)
+
     app.config["ML_CLIENT_URL"] = (
         ml_client_url or os.environ.get("ML_CLIENT_URL", "http://127.0.0.1:5001")
     ).rstrip("/")

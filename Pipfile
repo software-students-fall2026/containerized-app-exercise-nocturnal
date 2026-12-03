@@ -6,6 +6,8 @@ name = "pypi"
 [packages]
 
 [dev-packages]
+pytest = "*"
+mongomock = "*"
 
 [requires]
 python_version = "3.15"

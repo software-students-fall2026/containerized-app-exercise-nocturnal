@@ -9,6 +9,7 @@
 </head>
 <body>
   <main class="page">
+    {% include "account_nav.html" %}
     <header class="page-header">
       <h1>Review your scan</h1>
       <p>Check the ingredients before generating a dubious recipe.</p>
@@ -30,7 +31,8 @@
       <form id="recipe-form"
             action="{{ url_for('generate_recipe', scan_id=scan_id) }}"
             method="post">
-        <div class="ingredient-grid" id="ingredient-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="ingredient-grid">
           {% for ingredient in detections or [{"name": ""}] %}
             <div class="field">
               <label for="ingredient-{{ loop.index }}">

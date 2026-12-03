@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import mongomock
 import pytest
 from pymongo import MongoClient
+from bson import ObjectId
 
 from server import create_app
 
@@ -44,7 +45,12 @@ def scan(db):
         {"name": "lime", "confidence": 0.8},
         {"name": "cucumber", "confidence": 0.9},
     ]
-    scan_id = db.scans.insert_one({"detections": detections}).inserted_id
+    scan_id = db.scans.insert_one(
+        {
+            "detections": detections,
+            "user_id": ObjectId(),
+        }
+    ).inserted_id
     return {"scan_id": str(scan_id)}
 
 
@@ -56,7 +62,15 @@ def live_db():
 
 @pytest.fixture(scope="module")
 def apple_scan_id(live_db):
-    scan = {"detections": [{"name": "apple", "confidence": 0.9}]}
+    scan = {
+        "detections": [
+            {
+                "name": "apple",
+                "confidence": 0.9,
+            }
+        ],
+        "user_id": ObjectId(),
+    }
     scan_id = live_db.scans.insert_one(scan).inserted_id
 
     yield scan_id

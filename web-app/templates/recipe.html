@@ -35,6 +35,7 @@
   {% set recipe = result.recipe %}
 
   <main class="page">
+    {% include "account_nav.html" %}
     {% if error %}
       <p class="error" role="alert">{{ error}}</p>
     {% endif %}
@@ -101,11 +102,13 @@
       {% if retry_url %}
        <form method="post" action="{{ retry_url }}" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Cooking up a new one...';">
          <button type="submit">Try again</button>
+         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
        </form>
       {% endif %}
       {% if delete_url %}
         <form method="post" action="{{ delete_url }}" onsubmit="return confirm('Delete this recipe?')">
           <button type="submit" class="secondary">Delete recipe</button>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         </form>
       {% endif %}
     </nav>

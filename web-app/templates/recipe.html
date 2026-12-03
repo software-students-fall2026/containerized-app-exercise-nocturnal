@@ -35,6 +35,9 @@
   {% set recipe = result.recipe %}
 
   <main class="page">
+    {% if error %}
+      <p class="error" role="alert">{{ error}}</p>
+    {% endif %}
     <article class="panel recipe-card" aria-labelledby="recipe-title">
       <header class="page-header">
         <h1 id="recipe-title">{{ recipe.title }}</h1>
@@ -79,12 +82,29 @@
           </ul>
         </section>
       {% endif %}
+
+      {% if scan %}
+        <section aria-labelledby="scan-heading">
+          <h2 id="scan-heading">What was in the fridge</h2>
+          <img src="{{ url_for('scan_image', scan_id=scan._id) }}" alt="The scanned fridge photo" class="scan-photo">
+          <ul>
+            {% for item in scan.detections %}
+              <li>{{ item.name }}{% if item.confidence %} ({{ (item.confidence * 100) | round | int }}% sure){% endif %}</li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
     </article>
 
     <nav class="recipe-nav" aria-label="Recipe navigation">
       <a href="{{ url_for('home') }}">Scan another fridge</a>
+      {% if retry_url %}
+       <form method="post" action="{{ retry_url }}" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Cooking up a new one...';">
+         <button type="submit">Try again</button>
+       </form>
+      {% endif %}
       {% if delete_url %}
-        <form method="post" action="{{ delete_url }}" onsubmit="return confirm('Delete?')">
+        <form method="post" action="{{ delete_url }}" onsubmit="return confirm('Delete this recipe?')">
           <button type="submit" class="secondary">Delete recipe</button>
         </form>
       {% endif %}

@@ -7,6 +7,10 @@
 
 Upload a photo of your fridge and have a machine learning client detect ingredients and an LLM client write a dubious recipe using those ingredients. 
 
+## Task Board
+
+[Project task board](https://github.com/orgs/software-students-fall2026/projects/111)
+
 ## Team
 
 - [Christina Lin](https://github.com/christinalin06)

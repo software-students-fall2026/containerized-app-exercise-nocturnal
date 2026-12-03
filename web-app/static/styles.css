@@ -211,3 +211,12 @@ button.secondary {
   background: #fcece7;
   color: #782e1f;
 }
+
+.scan-photo {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  margin-top: 0.75rem;
+  border-radius: 0.75rem;
+  object-fit: cover;
+}
